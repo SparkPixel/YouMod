@@ -28,7 +28,7 @@ on:
 
       ytuhd:
         description: "Integrate YTUHD (NECESSARY ON PRE-A18 DEVICES!)"
-        default: true
+        default: false
         required: false
         type: boolean
 
@@ -46,19 +46,19 @@ on:
 
       ytweaks:
         description: "Integrate YTweaks"
-        default: true
+        default: false
         required: false
         type: boolean
 
       youslider:
         description: "Integrate YouSlider"
-        default: true
+        default: false
         required: false
         type: boolean
 
       gonerino:
         description: "Integrate Gonerino"
-        default: true
+        default: false
         required: false
         type: boolean
 
@@ -70,7 +70,7 @@ on:
 
       volboost:
         description: "Integrate VolumeBoostYT (Requires iOS 16+)"
-        default: true
+        default: false
         required: false
         type: boolean
 
