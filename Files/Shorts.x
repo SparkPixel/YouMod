@@ -394,9 +394,9 @@ void YouModFilterShortsDisplayView(_ASDisplayView *view, NSString *iden, UIViewC
 %end
 
 %hook YTAppViewController
-- (void)showPivotBar { if (!isShortsOnlyOn) %orig; }
+- (void)showPivotBar { if (!(isShortsOnlyOn && IS_ENABLED(ShortsOnly))) %orig; }
 %end
 
 %hook YTAppViewControllerImpl
-- (void)showPivotBar { if (!isShortsOnlyOn) %orig; }
+- (void)showPivotBar { if (!(isShortsOnlyOn && IS_ENABLED(ShortsOnly))) %orig; }
 %end

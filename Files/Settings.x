@@ -578,6 +578,7 @@ static NSArray<YMSettingsItem *> *YMPreferencesItems(void) {
         AddDownloadToShorts: @YES,
         SBButtonKey: @YES,
         DisableHints: @YES,
+        HideShortsShelf: @YES,
         PlayQueueWithoutPremium: @YES,
         RewindSeconds: @10.0,
         ForwardSeconds: @10.0

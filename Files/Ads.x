@@ -27,15 +27,36 @@ static inline BOOL ymBytesContain(const uint8_t *bytes, size_t len, const char *
 
 static BOOL ymBytesMatchPost(const uint8_t *bytes, size_t len) {
     if (!YM_HAS(bytes, len, "post_")) return NO;
-    return YM_HAS(bytes, len, "poll_post_root.eml")
-        || YM_HAS(bytes, len, "options_post_root.eml")
-        || YM_HAS(bytes, len, "images_post_root_slim.eml")
-        || YM_HAS(bytes, len, "images_post_responsive_root.eml")
-        || YM_HAS(bytes, len, "options_post_responsive_root.eml")
-        || YM_HAS(bytes, len, "post_base_wrapper_slim.eml")
-        || YM_HAS(bytes, len, "text_post_root_slim.eml")
-        || YM_HAS(bytes, len, "text_post_responsive_root.eml")
-        || YM_HAS(bytes, len, "videos_post_root.eml");
+    return YM_HAS(bytes, len, "_post_root")
+        || YM_HAS(bytes, len, "_post_responsive_root")
+        || YM_HAS(bytes, len, "post_base_wrapper")
+        || YM_HAS(bytes, len, "backstage_post.eml");
+}
+
+// Fast SIMD check for Shorts shelves, 4-Short Home grids, and Shorts lockups.
+static BOOL ymBytesMatchShorts(const uint8_t *bytes, size_t len) {
+    if (!bytes || len < 10) return NO;
+    if (YM_HAS(bytes, len, "shorts")) {
+        if (YM_HAS(bytes, len, "shorts_shelf")
+            || YM_HAS(bytes, len, "shorts_video_cell")
+            || YM_HAS(bytes, len, "shorts_lockup")
+            || YM_HAS(bytes, len, "shorts_grid")
+            || YM_HAS(bytes, len, "shorts-shelf-item")
+            || (YM_HAS(bytes, len, "shelf_header.eml") && YM_HAS(bytes, len, "youtube_shorts"))) {
+            return YES;
+        }
+    }
+    return YM_HAS(bytes, len, "video_lockup_overlay")
+        || YM_HAS(bytes, len, "reel_shelf")
+        || YM_HAS(bytes, len, "reel_multi_format_link");
+}
+
+// Throttle feed posts when HideFeedPost is off: keep 1 in 5 (~80% fewer, still occasional).
+static BOOL ymShouldDropPost(BOOL hideFeedPost, BOOL allowPostThrottle) {
+    if (hideFeedPost) return YES;
+    if (!allowPostThrottle) return NO;
+    static NSUInteger sYMFeedPostSeen = 0;
+    return (++sYMFeedPostSeen % 5) != 0;
 }
 
 static BOOL ymBytesMatchAd(const uint8_t *bytes, size_t len) {
@@ -89,11 +110,13 @@ static BOOL isAdRenderer(YTIElementRenderer *elementRenderer) {
     return ymBytesMatchAd((const uint8_t *)data.bytes, data.length);
 }
 
-NSMutableArray <YTIItemSectionRenderer *> *filteredArray(NSArray <YTIItemSectionRenderer *> *array) {
+NSMutableArray <YTIItemSectionRenderer *> *filteredArrayForFeed(NSArray <YTIItemSectionRenderer *> *array, BOOL allowPostThrottle) {
+    const BOOL removeAds = IS_ENABLED(RemoveAds);
     const BOOL hideShorts = IS_ENABLED(HideShortsShelf);
     const BOOL keepShortsSub = IS_ENABLED(KeepShortsSubscript);
     const BOOL hideShortsHistory = IS_ENABLED(HideShortsHistory);
     const BOOL hideFeedPost = IS_ENABLED(HideFeedPost);
+    const BOOL checkPosts = hideFeedPost || allowPostThrottle;
     const BOOL hidePlayables = IS_ENABLED(HidePlayables);
     const BOOL hideHoriShelf = IS_ENABLED(HideHoriShelf);
     const BOOL hideCommuGuide = IS_ENABLED(HideCommuGuide);
@@ -103,10 +126,14 @@ NSMutableArray <YTIItemSectionRenderer *> *filteredArray(NSArray <YTIItemSection
 
     Class shelfClass = %c(YTIShelfRenderer);
     Class itemSectionClass = %c(YTIItemSectionRenderer);
+    Class reelShelfClass = %c(YTIReelShelfRenderer);
 
     NSMutableArray <YTIItemSectionRenderer *> *newArray = [array mutableCopy];
     NSIndexSet *removeIndexes = [newArray indexesOfObjectsPassingTest:^BOOL(YTIItemSectionRenderer *sectionRenderer, NSUInteger idx, BOOL *stop) {
         if (objc_getAssociatedObject(sectionRenderer, kFilteredSectionKey)) return NO;
+        if (hideShorts && reelShelfClass && [sectionRenderer isKindOfClass:reelShelfClass]) {
+            return YES;
+        }
         if ([sectionRenderer isKindOfClass:shelfClass]) {
             NSData *data = [sectionRenderer data];
             const uint8_t *bytes = (const uint8_t *)data.bytes;
@@ -114,17 +141,21 @@ NSMutableArray <YTIItemSectionRenderer *> *filteredArray(NSArray <YTIItemSection
             if (YM_HAS(bytes, len, "community-tab-chip-posts-section")) return ymKeepSection(sectionRenderer);
             if (hideShorts) {
                 if (keepShortsSub && YM_HAS(bytes, len, "subscriptions-shorts-shelf-item")) return ymKeepSection(sectionRenderer);
-                if (YM_HAS(bytes, len, "shorts_video_cell.eml")) return YES;
-                if (YM_HAS(bytes, len, "shelf_header.eml") && YM_HAS(bytes, len, "youtube_shorts_24_cairo")) return YES;
+                if (ymBytesMatchShorts(bytes, len)) return YES;
             }
-            if (hideFeedPost && ymBytesMatchPost(bytes, len)) return YES;
+            if (checkPosts && ymBytesMatchPost(bytes, len)) {
+                if (ymShouldDropPost(hideFeedPost, allowPostThrottle)) return YES;
+                return ymKeepSection(sectionRenderer);
+            }
 
             // Strip ad cells from shelf carousels.
-            NSMutableArray <YTIHorizontalListSupportedRenderers *> *itemsArray = ((YTIShelfRenderer *)sectionRenderer).content.horizontalListRenderer.itemsArray;
-            if (itemsArray.count > 0) {
-                [itemsArray removeObjectsAtIndexes:[itemsArray indexesOfObjectsPassingTest:^BOOL(YTIHorizontalListSupportedRenderers *horizontalListSupportedRenderers, NSUInteger idx2, BOOL *stop2) {
-                    return isAdRenderer(horizontalListSupportedRenderers.elementRenderer);
-                }]];
+            if (removeAds) {
+                NSMutableArray <YTIHorizontalListSupportedRenderers *> *itemsArray = ((YTIShelfRenderer *)sectionRenderer).content.horizontalListRenderer.itemsArray;
+                if (itemsArray.count > 0) {
+                    [itemsArray removeObjectsAtIndexes:[itemsArray indexesOfObjectsPassingTest:^BOOL(YTIHorizontalListSupportedRenderers *horizontalListSupportedRenderers, NSUInteger idx2, BOOL *stop2) {
+                        return isAdRenderer(horizontalListSupportedRenderers.elementRenderer);
+                    }]];
+                }
             }
             return ymKeepSection(sectionRenderer);
         } else if ([sectionRenderer isKindOfClass:itemSectionClass]) {
@@ -134,7 +165,7 @@ NSMutableArray <YTIItemSectionRenderer *> *filteredArray(NSArray <YTIItemSection
             if (YM_HAS(bytes, len, "community-tab-chip-posts-section")) return ymKeepSection(sectionRenderer);
 
             // Drop "SPunlimited" promo rows along with the divider in front of each.
-            if (YM_HAS(bytes, len, "SPunlimited") && YM_HAS(bytes, len, "UNLIMITED")) {
+            if (removeAds && YM_HAS(bytes, len, "SPunlimited") && YM_HAS(bytes, len, "UNLIMITED")) {
                 NSMutableArray <YTIItemSectionSupportedRenderers *> *contentsArray = sectionRenderer.contentsArray;
                 NSMutableIndexSet *indexesToRemove = [NSMutableIndexSet indexSet];
                 __block NSUInteger lastCellDividerIndex = NSNotFound;
@@ -157,23 +188,30 @@ NSMutableArray <YTIItemSectionRenderer *> *filteredArray(NSArray <YTIItemSection
 
             // History: each day is one section (day header, Shorts shelf, videos). Drop only the Shorts entries, never the section,
             // since History positions its search box and chips by section.
-            if (hideShorts && hideShortsHistory && YM_HAS(bytes, len, "history-shorts-shelf-item")) {
-                NSMutableArray <YTIItemSectionSupportedRenderers *> *items = sectionRenderer.contentsArray;
-                [items removeObjectsAtIndexes:[items indexesOfObjectsPassingTest:^BOOL(YTIItemSectionSupportedRenderers *item, NSUInteger idx2, BOOL *stop2) {
-                    NSData *itemData = [item data];
-                    const uint8_t *ib = (const uint8_t *)itemData.bytes;
-                    size_t il = itemData.length;
-                    return YM_HAS(ib, il, "shorts_shelf.eml") || (YM_HAS(ib, il, "compact_video.eml") && YM_HAS(ib, il, "reel"));
-                }]];
+            const BOOL isHistoryShorts = hideShorts && YM_HAS(bytes, len, "history-shorts-shelf-item");
+            if (isHistoryShorts) {
+                if (hideShortsHistory) {
+                    NSMutableArray <YTIItemSectionSupportedRenderers *> *items = sectionRenderer.contentsArray;
+                    [items removeObjectsAtIndexes:[items indexesOfObjectsPassingTest:^BOOL(YTIItemSectionSupportedRenderers *item, NSUInteger idx2, BOOL *stop2) {
+                        NSData *itemData = [item data];
+                        const uint8_t *ib = (const uint8_t *)itemData.bytes;
+                        size_t il = itemData.length;
+                        return ymBytesMatchShorts(ib, il) || (YM_HAS(ib, il, "compact_video.eml") && YM_HAS(ib, il, "reel"));
+                    }]];
+                }
                 return ymKeepSection(sectionRenderer);
             }
 
-            if (hideShorts) {
-                if (YM_HAS(bytes, len, "video_lockup_overlay")) return YES;
-                if (YM_HAS(bytes, len, "shorts_shelf.eml")
-                    && !YM_HAS(bytes, len, "history-shorts-shelf-item")
-                    && !(keepShortsSub && YM_HAS(bytes, len, "subscriptions-shorts-shelf-item"))) {
-                    return YES;
+            if (hideShorts && ymBytesMatchShorts(bytes, len)) {
+                const BOOL isSubsShorts = YM_HAS(bytes, len, "subscriptions-shorts-shelf-item");
+                if (!(keepShortsSub && isSubsShorts)) {
+                    NSMutableArray <YTIItemSectionSupportedRenderers *> *items = sectionRenderer.contentsArray;
+                    if (items.count <= 1) return YES;
+                    [items removeObjectsAtIndexes:[items indexesOfObjectsPassingTest:^BOOL(YTIItemSectionSupportedRenderers *item, NSUInteger idx2, BOOL *stop2) {
+                        NSData *itemData = [item data];
+                        return ymBytesMatchShorts((const uint8_t *)itemData.bytes, itemData.length);
+                    }]];
+                    if (items.count == 0) return YES;
                 }
             }
 
@@ -183,23 +221,37 @@ NSMutableArray <YTIItemSectionRenderer *> *filteredArray(NSArray <YTIItemSection
             }
 
             if (hideCommuGuide && (YM_HAS(bytes, len, "community_guidelines.eml") || YM_HAS(bytes, len, "channel_guidelines_entry_banner.eml"))) return YES;
-            if (hideFeedPost && ymBytesMatchPost(bytes, len)) return YES;
+            if (checkPosts && ymBytesMatchPost(bytes, len)) {
+                NSMutableArray <YTIItemSectionSupportedRenderers *> *items = sectionRenderer.contentsArray;
+                if (items.count <= 1) {
+                    if (ymShouldDropPost(hideFeedPost, allowPostThrottle)) return YES;
+                } else {
+                    [items removeObjectsAtIndexes:[items indexesOfObjectsPassingTest:^BOOL(YTIItemSectionSupportedRenderers *item, NSUInteger idx2, BOOL *stop2) {
+                        NSData *itemData = [item data];
+                        if (!ymBytesMatchPost((const uint8_t *)itemData.bytes, itemData.length)) return NO;
+                        return ymShouldDropPost(hideFeedPost, allowPostThrottle);
+                    }]];
+                    if (items.count == 0) return YES;
+                }
+            }
             if (hideGenMusic && YM_HAS(bytes, len, "feed_nudge.eml")) return YES;
             if (hideSurveys && YM_HAS(bytes, len, "in_feed_survey.eml")) return YES;
             if (hideComments && YM_HAS(bytes, len, "comment-item-section") && YM_HAS(bytes, len, "comments-entry-point")) return YES;
 
             // Strip ad elements; drop the whole section if only the ad remains on top.
-            NSMutableArray <YTIItemSectionSupportedRenderers *> *contentsArray = sectionRenderer.contentsArray;
-            if (contentsArray.count == 1) {
-                YTIElementRenderer *first = [contentsArray firstObject].elementRenderer;
-                if (first && (first.compatibilityOptions.hasAdLoggingData || ymBytesMatchAd(bytes, len))) {
-                    if (isAdRenderer(first)) return YES;
+            if (removeAds) {
+                NSMutableArray <YTIItemSectionSupportedRenderers *> *contentsArray = sectionRenderer.contentsArray;
+                if (contentsArray.count == 1) {
+                    YTIElementRenderer *first = [contentsArray firstObject].elementRenderer;
+                    if (first && (first.compatibilityOptions.hasAdLoggingData || ymBytesMatchAd(bytes, len))) {
+                        if (isAdRenderer(first)) return YES;
+                    }
+                } else if (contentsArray.count > 1) {
+                    [contentsArray removeObjectsAtIndexes:[contentsArray indexesOfObjectsPassingTest:^BOOL(YTIItemSectionSupportedRenderers *sectionSupportedRenderers, NSUInteger idx2, BOOL *stop2) {
+                        return isAdRenderer(sectionSupportedRenderers.elementRenderer);
+                    }]];
+                    if (isAdRenderer([contentsArray firstObject].elementRenderer)) return YES;
                 }
-            } else if (contentsArray.count > 1) {
-                [contentsArray removeObjectsAtIndexes:[contentsArray indexesOfObjectsPassingTest:^BOOL(YTIItemSectionSupportedRenderers *sectionSupportedRenderers, NSUInteger idx2, BOOL *stop2) {
-                    return isAdRenderer(sectionSupportedRenderers.elementRenderer);
-                }]];
-                if (isAdRenderer([contentsArray firstObject].elementRenderer)) return YES;
             }
             return ymKeepSection(sectionRenderer);
         }
@@ -208,6 +260,10 @@ NSMutableArray <YTIItemSectionRenderer *> *filteredArray(NSArray <YTIItemSection
     }];
     [newArray removeObjectsAtIndexes:removeIndexes];
     return newArray;
+}
+
+NSMutableArray <YTIItemSectionRenderer *> *filteredArray(NSArray <YTIItemSectionRenderer *> *array) {
+    return filteredArrayForFeed(array, YES);
 }
 
 // Filter new ads
@@ -299,8 +355,8 @@ static BOOL isAdsReelContentModel(YTReelContentModel *model) {
     [reels removeObjectsAtIndexes:[reels indexesOfObjectsPassingTest:^BOOL(YTReelContentModel *obj, NSUInteger idx, BOOL *stop) {
         if (isAdsReelContentModel(obj)) return YES;
         else if ([obj isKindOfClass:%c(YTReelModel)]) {
-            if (((YTReelModel *)obj).videoType == 10 && IS_ENABLED(RemoveShortsPosts)) return nil;
-            else if ((((YTReelModel *)obj).isLiveVideo || ((YTReelModel *)obj).isLivePreviewVideo) && IS_ENABLED(RemoveShortsLive)) return nil;
+            if (((YTReelModel *)obj).videoType == 10 && IS_ENABLED(RemoveShortsPosts)) return YES;
+            else if ((((YTReelModel *)obj).isLiveVideo || ((YTReelModel *)obj).isLivePreviewVideo) && IS_ENABLED(RemoveShortsLive)) return YES;
         }
         return NO;
     }]];
@@ -334,8 +390,8 @@ static BOOL isAdsReelContentModel(YTReelContentModel *model) {
     [reels removeObjectsAtIndexes:[reels indexesOfObjectsPassingTest:^BOOL(YTReelContentModel *obj, NSUInteger idx, BOOL *stop) {
         if (isAdsReelContentModel(obj)) return YES;
         else if ([obj isKindOfClass:%c(YTReelModel)]) {
-            if (((YTReelModel *)obj).videoType == 10 && IS_ENABLED(RemoveShortsPosts)) return nil;
-            else if ((((YTReelModel *)obj).isLiveVideo || ((YTReelModel *)obj).isLivePreviewVideo) && IS_ENABLED(RemoveShortsLive)) return nil;
+            if (((YTReelModel *)obj).videoType == 10 && IS_ENABLED(RemoveShortsPosts)) return YES;
+            else if ((((YTReelModel *)obj).isLiveVideo || ((YTReelModel *)obj).isLivePreviewVideo) && IS_ENABLED(RemoveShortsLive)) return YES;
         }
         return NO;
     }]];

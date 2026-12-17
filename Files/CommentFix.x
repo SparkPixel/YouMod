@@ -5,8 +5,18 @@
 // helpers below harvest both kinds back into plain item sections.
 #import "Headers.h"
 
-extern NSMutableArray <YTIItemSectionRenderer *> *filteredArray(NSArray <YTIItemSectionRenderer *> *array);
+extern NSMutableArray <YTIItemSectionRenderer *> *filteredArrayForFeed(NSArray <YTIItemSectionRenderer *> *array, BOOL allowPostThrottle);
 extern NSArray *YouModFilterAiSList(YTInnerTubeCollectionViewController *controller, NSArray *sectionRenderers);
+
+@interface YTInnerTubeCollectionViewController (YMFilterContext)
+- (NSString *)browseID;
+@end
+
+static BOOL ymShouldThrottlePostsInController(YTInnerTubeCollectionViewController *controller) {
+    NSString *bid = [controller respondsToSelector:@selector(browseID)] ? [controller browseID] : nil;
+    if (bid.length > 0 && ([bid isEqualToString:@"FEpost_home"] || [bid hasPrefix:@"UC"])) return NO;
+    return YES;
+}
 
 #pragma mark - Comment replies mutation operations as item sections
 
@@ -152,8 +162,8 @@ static NSArray *normalizedSectionRenderers(NSArray *sectionRenderers) {
 - (void)displaySectionsWithReloadingSectionControllerByRenderer:(id)renderer {
     NSMutableArray *sectionRenderers = [self valueForKey:@"_sectionRenderers"];
     NSArray *normalized = normalizedSectionRenderers(sectionRenderers);
-    if (IS_ENABLED(RemoveAds)) [self setValue:filteredArray([normalized mutableCopy]) forKey:@"_sectionRenderers"];
-    else if (normalized != sectionRenderers) [self setValue:[normalized mutableCopy] forKey:@"_sectionRenderers"];
+    BOOL allowThrottle = ymShouldThrottlePostsInController(self);
+    [self setValue:filteredArrayForFeed([normalized mutableCopy], allowThrottle) forKey:@"_sectionRenderers"];
     NSArray *current = [self valueForKey:@"_sectionRenderers"];
     NSArray *withoutAi = YouModFilterAiSList(self, current);
     if (withoutAi != current) [self setValue:withoutAi forKey:@"_sectionRenderers"];
@@ -161,8 +171,8 @@ static NSArray *normalizedSectionRenderers(NSArray *sectionRenderers) {
 }
 
 - (void)addSectionsFromArray:(NSArray <YTIItemSectionRenderer *> *)array {
-    if (IS_ENABLED(RemoveAds)) array = filteredArray(normalizedSectionRenderers(array));
-    else array = normalizedSectionRenderers(array);
+    BOOL allowThrottle = ymShouldThrottlePostsInController(self);
+    array = filteredArrayForFeed(normalizedSectionRenderers(array), allowThrottle);
     %orig(YouModFilterAiSList(self, array));
 }
 %end
