@@ -550,11 +550,20 @@ static YTLabel *YouModPlayerBarDurationLabel(YTInlinePlayerBarContainerView *pla
     }
 
     if (IS_ENABLED(ShowExtraTimeRemaining)) {
+        static NSDateFormatter *fmt24 = nil;
+        static NSDateFormatter *fmt12 = nil;
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            NSLocale *posix = [[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];
+            fmt24 = [[NSDateFormatter alloc] init];
+            fmt24.locale = posix;
+            fmt24.dateFormat = @"HH:mm";
+            fmt12 = [[NSDateFormatter alloc] init];
+            fmt12.locale = posix;
+            fmt12.dateFormat = @"h:mm a";
+        });
         NSDate *estimatedEndTime = [NSDate dateWithTimeIntervalSinceNow:remainingSeconds];
-        NSDateFormatter *dateFormatter = [[NSDateFormatter alloc] init];
-        [dateFormatter setLocale:[[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"]];
-        [dateFormatter setDateFormat:IS_ENABLED(Uses24HoursTime) ? @"HH:mm" : @"h:mm a"];
-        remainingTimeText = [dateFormatter stringFromDate:estimatedEndTime];
+        remainingTimeText = [(IS_ENABLED(Uses24HoursTime) ? fmt24 : fmt12) stringFromDate:estimatedEndTime];
     }
 
     NSString *safeRemainingTimeText = remainingTimeText ?: @"";
@@ -1099,7 +1108,10 @@ static NSString *getClosestQualityLabel(NSArray<MLFormat *> *videoFormats) {
         }
     }
 
+    if (!bestQualityLabel) return nil;
+
     NSArray *qualityLabels = @[@"Default", bestQualityLabel, @"2160p", @"1440p", @"1080p", @"720p", @"480p", @"360p", @"240p", @"144p"];
+    if (kQualityIndex < 0 || kQualityIndex >= (NSInteger)qualityLabels.count) return nil;
     NSString *qualityLabel = qualityLabels[kQualityIndex];
 
     if (![qualityLabel isEqualToString:bestQualityLabel]) {
@@ -1912,7 +1924,9 @@ static BOOL sYMHoldSpeedActive = NO;
 %end
 
 void YouModRemoveFullscreenActionsButtons(YTELMViewController *controller) {
-    _ASDisplayView *view = (_ASDisplayView *)controller.view.subviews[0];
+    UIView *firstSub = controller.view.subviews.firstObject;
+    if (![firstSub isKindOfClass:%c(_ASDisplayView)]) return;
+    _ASDisplayView *view = (_ASDisplayView *)firstSub;
     ASDisplayNode *node = view.keepalive_node;
     NSDictionary *buttonsList = @{
         @"id.video.like.button": @(IS_ENABLED(RemoveVideoLikeButton)),

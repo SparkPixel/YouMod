@@ -17,75 +17,76 @@ static BOOL isProductList(YTICommand *command) {
     return NO;
 }
 
-// One compiled regex matching any of the literals: a single scan instead of many containsString: passes.
-static NSRegularExpression *ymLiteralRegex(NSArray<NSString *> *literals) {
-    NSMutableArray<NSString *> *escaped = [NSMutableArray arrayWithCapacity:literals.count];
-    for (NSString *literal in literals) [escaped addObject:[NSRegularExpression escapedPatternForString:literal]];
-    return [NSRegularExpression regularExpressionWithPattern:[escaped componentsJoinedByString:@"|"] options:0 error:nil];
+// Fast raw protobuf wire-byte substring matching via SIMD memmem() — avoids
+// GPBMessage -description hex-dumping and NSRegularExpression overhead on the main thread.
+static inline BOOL ymBytesContain(const uint8_t *bytes, size_t len, const char *needle, size_t nlen) {
+    return bytes && len >= nlen && memmem(bytes, len, needle, nlen) != NULL;
 }
 
-static NSString *ymFirstRegexMatch(NSString *string, NSRegularExpression *regex) {
-    if (!string.length) return nil;
-    NSRange range = [regex rangeOfFirstMatchInString:string options:0 range:NSMakeRange(0, string.length)];
-    return range.location == NSNotFound ? nil : [string substringWithRange:range];
+#define YM_HAS(b, l, s) ymBytesContain((b), (l), (s), sizeof(s) - 1)
+
+static BOOL ymBytesMatchPost(const uint8_t *bytes, size_t len) {
+    if (!YM_HAS(bytes, len, "post_")) return NO;
+    return YM_HAS(bytes, len, "poll_post_root.eml")
+        || YM_HAS(bytes, len, "options_post_root.eml")
+        || YM_HAS(bytes, len, "images_post_root_slim.eml")
+        || YM_HAS(bytes, len, "images_post_responsive_root.eml")
+        || YM_HAS(bytes, len, "options_post_responsive_root.eml")
+        || YM_HAS(bytes, len, "post_base_wrapper_slim.eml")
+        || YM_HAS(bytes, len, "text_post_root_slim.eml")
+        || YM_HAS(bytes, len, "text_post_responsive_root.eml")
+        || YM_HAS(bytes, len, "videos_post_root.eml");
 }
 
-static NSString *getPostString(NSString *description) {
-    static NSRegularExpression *regex = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        regex = ymLiteralRegex(@[
-            @"poll_post_root.eml",
-            @"options_post_root.eml",
-            @"images_post_root_slim.eml",
-            @"images_post_responsive_root.eml",
-            @"options_post_responsive_root.eml",
-            @"post_base_wrapper_slim.eml",
-            @"text_post_root_slim.eml",
-            @"text_post_responsive_root.eml",
-            @"videos_post_root.eml"
-        ]);
-    });
-    return ymFirstRegexMatch(description, regex);
-}
-
-static NSString *getAdString(NSString *description) {
-    static NSRegularExpression *regex = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        regex = ymLiteralRegex(@[
-            @"brand_promo",
-            @"brand_video_shelf",
-            @"brand_video_singleton",
-            @"carousel_footered_layout",
-            @"carousel_headered_layout",
-            @"eml.expandable_metadata",
-            @"feed_ad_metadata",
-            @"full_width_portrait_image_layout",
-            @"full_width_square_image_layout",
-            @"grid_ads_image_layout",
-            @"landscape_image_wide_button_layout",
-            @"post_shelf",
-            @"product_carousel",
-            @"product_engagement_panel",
-            @"product_item",
-            @"shopping_carousel",
-            @"shopping_item_card_list",
-            @"statement_banner",
-            @"square_image_layout",
-            @"text_image_button_layout",
-            @"text_search_ad",
-            @"video_display_full_layout",
-            @"video_display_full_buttoned_layout"
-        ]);
-    });
-    return ymFirstRegexMatch(description, regex);
+static BOOL ymBytesMatchAd(const uint8_t *bytes, size_t len) {
+    if (!bytes || len < 9) return NO;
+    if (YM_HAS(bytes, len, "_layout")) {
+        if (YM_HAS(bytes, len, "carousel_footered_layout")
+            || YM_HAS(bytes, len, "carousel_headered_layout")
+            || YM_HAS(bytes, len, "full_width_portrait_image_layout")
+            || YM_HAS(bytes, len, "full_width_square_image_layout")
+            || YM_HAS(bytes, len, "grid_ads_image_layout")
+            || YM_HAS(bytes, len, "landscape_image_wide_button_layout")
+            || YM_HAS(bytes, len, "square_image_layout")
+            || YM_HAS(bytes, len, "text_image_button_layout")
+            || YM_HAS(bytes, len, "video_display_full_layout")
+            || YM_HAS(bytes, len, "video_display_full_buttoned_layout")) {
+            return YES;
+        }
+    }
+    if (YM_HAS(bytes, len, "brand_")) {
+        if (YM_HAS(bytes, len, "brand_promo")
+            || YM_HAS(bytes, len, "brand_video_shelf")
+            || YM_HAS(bytes, len, "brand_video_singleton")) {
+            return YES;
+        }
+    }
+    if (YM_HAS(bytes, len, "product_")) {
+        if (YM_HAS(bytes, len, "product_carousel")
+            || YM_HAS(bytes, len, "product_engagement_panel")
+            || YM_HAS(bytes, len, "product_item")) {
+            return YES;
+        }
+    }
+    if (YM_HAS(bytes, len, "shopping_")) {
+        if (YM_HAS(bytes, len, "shopping_carousel")
+            || YM_HAS(bytes, len, "shopping_item_card_list")) {
+            return YES;
+        }
+    }
+    return YM_HAS(bytes, len, "eml.expandable_metadata")
+        || YM_HAS(bytes, len, "feed_ad_metadata")
+        || YM_HAS(bytes, len, "post_shelf")
+        || YM_HAS(bytes, len, "statement_banner")
+        || YM_HAS(bytes, len, "text_search_ad");
 }
 
 static BOOL isAdRenderer(YTIElementRenderer *elementRenderer) {
     if (!elementRenderer) return NO;
     if (elementRenderer.compatibilityOptions.hasAdLoggingData) return YES;
-    return getAdString([elementRenderer description]) != nil;
+    NSData *data = [elementRenderer data];
+    if (!data.length) return NO;
+    return ymBytesMatchAd((const uint8_t *)data.bytes, data.length);
 }
 
 NSMutableArray <YTIItemSectionRenderer *> *filteredArray(NSArray <YTIItemSectionRenderer *> *array) {
@@ -100,18 +101,23 @@ NSMutableArray <YTIItemSectionRenderer *> *filteredArray(NSArray <YTIItemSection
     const BOOL hideSurveys = IS_ENABLED(HideSurveys);
     const BOOL hideComments = IS_ENABLED(HideCommentsSection);
 
+    Class shelfClass = %c(YTIShelfRenderer);
+    Class itemSectionClass = %c(YTIItemSectionRenderer);
+
     NSMutableArray <YTIItemSectionRenderer *> *newArray = [array mutableCopy];
     NSIndexSet *removeIndexes = [newArray indexesOfObjectsPassingTest:^BOOL(YTIItemSectionRenderer *sectionRenderer, NSUInteger idx, BOOL *stop) {
         if (objc_getAssociatedObject(sectionRenderer, kFilteredSectionKey)) return NO;
-        else if ([sectionRenderer isKindOfClass:%c(YTIShelfRenderer)]) {
-            NSString *description = [sectionRenderer description];
-            if ([description containsString:@"community-tab-chip-posts-section"]) return ymKeepSection(sectionRenderer);
+        if ([sectionRenderer isKindOfClass:shelfClass]) {
+            NSData *data = [sectionRenderer data];
+            const uint8_t *bytes = (const uint8_t *)data.bytes;
+            size_t len = data.length;
+            if (YM_HAS(bytes, len, "community-tab-chip-posts-section")) return ymKeepSection(sectionRenderer);
             if (hideShorts) {
-                if (keepShortsSub && [description containsString:@"subscriptions-shorts-shelf-item"]) return ymKeepSection(sectionRenderer);
-                if ([description containsString:@"shorts_video_cell.eml"]) return YES;
-                if ([description containsString:@"shelf_header.eml"] && [description containsString:@"youtube_shorts_24_cairo"]) return YES;
+                if (keepShortsSub && YM_HAS(bytes, len, "subscriptions-shorts-shelf-item")) return ymKeepSection(sectionRenderer);
+                if (YM_HAS(bytes, len, "shorts_video_cell.eml")) return YES;
+                if (YM_HAS(bytes, len, "shelf_header.eml") && YM_HAS(bytes, len, "youtube_shorts_24_cairo")) return YES;
             }
-            if (hideFeedPost && getPostString(description) != nil) return YES;
+            if (hideFeedPost && ymBytesMatchPost(bytes, len)) return YES;
 
             // Strip ad cells from shelf carousels.
             NSMutableArray <YTIHorizontalListSupportedRenderers *> *itemsArray = ((YTIShelfRenderer *)sectionRenderer).content.horizontalListRenderer.itemsArray;
@@ -121,19 +127,23 @@ NSMutableArray <YTIItemSectionRenderer *> *filteredArray(NSArray <YTIItemSection
                 }]];
             }
             return ymKeepSection(sectionRenderer);
-        } else if ([sectionRenderer isKindOfClass:%c(YTIItemSectionRenderer)]) {
-            NSString *description = [sectionRenderer description];
-            if ([description containsString:@"community-tab-chip-posts-section"]) return ymKeepSection(sectionRenderer);
+        } else if ([sectionRenderer isKindOfClass:itemSectionClass]) {
+            NSData *data = [sectionRenderer data];
+            const uint8_t *bytes = (const uint8_t *)data.bytes;
+            size_t len = data.length;
+            if (YM_HAS(bytes, len, "community-tab-chip-posts-section")) return ymKeepSection(sectionRenderer);
 
             // Drop "SPunlimited" promo rows along with the divider in front of each.
-            if ([description containsString:@"UNLIMITED"] && [description containsString:@"SPunlimited"]) {
+            if (YM_HAS(bytes, len, "SPunlimited") && YM_HAS(bytes, len, "UNLIMITED")) {
                 NSMutableArray <YTIItemSectionSupportedRenderers *> *contentsArray = sectionRenderer.contentsArray;
                 NSMutableIndexSet *indexesToRemove = [NSMutableIndexSet indexSet];
                 __block NSUInteger lastCellDividerIndex = NSNotFound;
                 [contentsArray enumerateObjectsUsingBlock:^(YTIItemSectionSupportedRenderers *item, NSUInteger idx2, BOOL *stop2) {
-                    NSString *desc = [item description];
-                    if ([desc containsString:@"cell_divider.eml"]) lastCellDividerIndex = idx2;
-                    else if ([desc containsString:@"UNLIMITED"] && [desc containsString:@"SPunlimited"]) {
+                    NSData *itemData = [item data];
+                    const uint8_t *ib = (const uint8_t *)itemData.bytes;
+                    size_t il = itemData.length;
+                    if (YM_HAS(ib, il, "cell_divider.eml")) lastCellDividerIndex = idx2;
+                    else if (YM_HAS(ib, il, "SPunlimited") && YM_HAS(ib, il, "UNLIMITED")) {
                         [indexesToRemove addIndex:idx2];
                         if (lastCellDividerIndex != NSNotFound) {
                             [indexesToRemove addIndex:lastCellDividerIndex];
@@ -147,42 +157,50 @@ NSMutableArray <YTIItemSectionRenderer *> *filteredArray(NSArray <YTIItemSection
 
             // History: each day is one section (day header, Shorts shelf, videos). Drop only the Shorts entries, never the section,
             // since History positions its search box and chips by section.
-            if (hideShorts && hideShortsHistory && [description containsString:@"history-shorts-shelf-item"]) {
+            if (hideShorts && hideShortsHistory && YM_HAS(bytes, len, "history-shorts-shelf-item")) {
                 NSMutableArray <YTIItemSectionSupportedRenderers *> *items = sectionRenderer.contentsArray;
                 [items removeObjectsAtIndexes:[items indexesOfObjectsPassingTest:^BOOL(YTIItemSectionSupportedRenderers *item, NSUInteger idx2, BOOL *stop2) {
-                    NSString *desc = [item description];
-                    return [desc containsString:@"shorts_shelf.eml"] || ([desc containsString:@"compact_video.eml"] && [desc containsString:@"reel"]);
+                    NSData *itemData = [item data];
+                    const uint8_t *ib = (const uint8_t *)itemData.bytes;
+                    size_t il = itemData.length;
+                    return YM_HAS(ib, il, "shorts_shelf.eml") || (YM_HAS(ib, il, "compact_video.eml") && YM_HAS(ib, il, "reel"));
                 }]];
                 return ymKeepSection(sectionRenderer);
             }
 
             if (hideShorts) {
-                const BOOL isShortsShelf = [description containsString:@"shorts_shelf.eml"];
-                const BOOL isHistory = [description containsString:@"history-shorts-shelf-item"];
-                const BOOL isSubsShorts = [description containsString:@"subscriptions-shorts-shelf-item"];
-                if ([description containsString:@"video_lockup_overlay"]) return YES;
-                if (isShortsShelf && !isHistory && !(keepShortsSub && isSubsShorts)) return YES;
+                if (YM_HAS(bytes, len, "video_lockup_overlay")) return YES;
+                if (YM_HAS(bytes, len, "shorts_shelf.eml")
+                    && !YM_HAS(bytes, len, "history-shorts-shelf-item")
+                    && !(keepShortsSub && YM_HAS(bytes, len, "subscriptions-shorts-shelf-item"))) {
+                    return YES;
+                }
             }
 
-            if ((hidePlayables || hideHoriShelf) && [description containsString:@"horizontal_shelf.eml"]) {
-                if (hidePlayables && [description containsString:@"FEmini_app_destination"]) return YES;
-                if (hideHoriShelf && ![description containsString:@"UCYfdidRxbB8Qhf0Nx7ioOYw"] && ![description containsString:@"FElibrary"] && ![description containsString:@"mini_game_card.eml"] && ![description containsString:@"FEplaylist_aggregation"]) return YES;
+            if ((hidePlayables || hideHoriShelf) && YM_HAS(bytes, len, "horizontal_shelf.eml")) {
+                if (hidePlayables && YM_HAS(bytes, len, "FEmini_app_destination")) return YES;
+                if (hideHoriShelf && !YM_HAS(bytes, len, "UCYfdidRxbB8Qhf0Nx7ioOYw") && !YM_HAS(bytes, len, "FElibrary") && !YM_HAS(bytes, len, "mini_game_card.eml") && !YM_HAS(bytes, len, "FEplaylist_aggregation")) return YES;
             }
 
-            if (hideCommuGuide && ([description containsString:@"community_guidelines.eml"] || [description containsString:@"channel_guidelines_entry_banner.eml"])) return YES;
-            if (hideFeedPost && getPostString(description) != nil) return YES;
-            if (hideGenMusic && [description containsString:@"feed_nudge.eml"]) return YES;
-            if (hideSurveys && [description containsString:@"in_feed_survey.eml"]) return YES;
-            if (hideComments && [description containsString:@"comment-item-section"] && [description containsString:@"comments-entry-point"]) return YES;
+            if (hideCommuGuide && (YM_HAS(bytes, len, "community_guidelines.eml") || YM_HAS(bytes, len, "channel_guidelines_entry_banner.eml"))) return YES;
+            if (hideFeedPost && ymBytesMatchPost(bytes, len)) return YES;
+            if (hideGenMusic && YM_HAS(bytes, len, "feed_nudge.eml")) return YES;
+            if (hideSurveys && YM_HAS(bytes, len, "in_feed_survey.eml")) return YES;
+            if (hideComments && YM_HAS(bytes, len, "comment-item-section") && YM_HAS(bytes, len, "comments-entry-point")) return YES;
 
             // Strip ad elements; drop the whole section if only the ad remains on top.
             NSMutableArray <YTIItemSectionSupportedRenderers *> *contentsArray = sectionRenderer.contentsArray;
-            if (contentsArray.count > 1) {
+            if (contentsArray.count == 1) {
+                YTIElementRenderer *first = [contentsArray firstObject].elementRenderer;
+                if (first && (first.compatibilityOptions.hasAdLoggingData || ymBytesMatchAd(bytes, len))) {
+                    if (isAdRenderer(first)) return YES;
+                }
+            } else if (contentsArray.count > 1) {
                 [contentsArray removeObjectsAtIndexes:[contentsArray indexesOfObjectsPassingTest:^BOOL(YTIItemSectionSupportedRenderers *sectionSupportedRenderers, NSUInteger idx2, BOOL *stop2) {
                     return isAdRenderer(sectionSupportedRenderers.elementRenderer);
                 }]];
+                if (isAdRenderer([contentsArray firstObject].elementRenderer)) return YES;
             }
-            if (isAdRenderer([contentsArray firstObject].elementRenderer)) return YES;
             return ymKeepSection(sectionRenderer);
         }
 
@@ -366,15 +384,21 @@ static BOOL isAdsReelContentModel(YTReelContentModel *model) {
 }
 %end
 
-void YouModFilterAdsDisplayView(_ASDisplayView *view, NSString *iden) {
-    if ([iden isEqualToString:@"eml.expandable_metadata.vpp"]) {
-        _ASDisplayView *spview = (_ASDisplayView *)view.superview;
-        ASDisplayNode *node = spview.keepalive_node;
-        [node removeYogaChild:node.yogaChildren.firstObject];
-        [view removeFromSuperview];
-    } else if (IS_ENABLED(HideCommentsPreview) && [iden isEqualToString:@"id.ui.comments_entry_point_teaser"]) {
-        view.hidden = YES;
-    } else if ([view.accessibilityLabel containsString:@"Premium"] && [view._viewControllerForAncestor isKindOfClass:%c(YTPageHeaderViewController)]) {
+void YouModFilterAdsDisplayView(_ASDisplayView *view, NSString *iden, UIViewController *controller) {
+    if (iden.length > 0) {
+        if ([iden isEqualToString:@"eml.expandable_metadata.vpp"]) {
+            _ASDisplayView *spview = (_ASDisplayView *)view.superview;
+            ASDisplayNode *node = spview.keepalive_node;
+            [node removeYogaChild:node.yogaChildren.firstObject];
+            [view removeFromSuperview];
+            return;
+        }
+        if (IS_ENABLED(HideCommentsPreview) && [iden isEqualToString:@"id.ui.comments_entry_point_teaser"]) {
+            view.hidden = YES;
+            return;
+        }
+    }
+    if ([controller isKindOfClass:%c(YTPageHeaderViewController)] && [view.accessibilityLabel containsString:@"Premium"]) {
         _ASDisplayView *spview = (_ASDisplayView *)view.superview;
         ASDisplayNode *node = spview.keepalive_node;
         if (node.yogaChildren.count == 1) node = node.yogaChildren[0];

@@ -59,7 +59,7 @@ BOOL YMIsOverlayButtonEnabled(NSString *identifier) {
         return INTFORVAL(DownloadButtonPosition) != DownloadButtonPositionUnderPlayer;
     }
     if ([identifier isEqualToString:@"sponsorblock.toggle"]) return IS_ENABLED(SBEnabled) && IS_ENABLED(SBShowButton);
-    NSArray *savedOrder = [[NSUserDefaults standardUserDefaults] arrayForKey:OverlayButtonOrder];
+    NSArray *savedOrder = YMPrefArray(OverlayButtonOrder);
     if (savedOrder.count > 0) {
         for (NSDictionary *entry in savedOrder) {
             if ([entry[@"id"] isEqualToString:identifier]) {
@@ -83,7 +83,7 @@ BOOL YMIsOverlayButtonEnabled(NSString *identifier) {
 // overlay row. Persisted as "bottom" in the OverlayButtonOrder prefs array; defaults to NO.
 BOOL YMIsOverlayButtonBottom(NSString *identifier) {
     if (!identifier || identifier.length == 0) return NO;
-    NSArray *savedOrder = [[NSUserDefaults standardUserDefaults] arrayForKey:OverlayButtonOrder];
+    NSArray *savedOrder = YMPrefArray(OverlayButtonOrder);
     for (NSDictionary *entry in savedOrder) {
         if ([entry[@"id"] isEqualToString:identifier]) {
             return [entry[@"bottom"] boolValue];
@@ -100,7 +100,7 @@ NSArray<YMOverlayButtonSpec *> *YMOrderedOverlayButtons(void) {
         if (spec.identifier) lookup[spec.identifier] = spec;
     }
 
-    NSArray *savedOrder = [[NSUserDefaults standardUserDefaults] arrayForKey:OverlayButtonOrder];
+    NSArray *savedOrder = YMPrefArray(OverlayButtonOrder);
     NSMutableArray<YMOverlayButtonSpec *> *ordered = [NSMutableArray array];
     NSMutableSet<NSString *> *savedIds = [NSMutableSet set];
 
@@ -140,11 +140,15 @@ NSArray<YMOverlayButtonSpec *> *YMOrderedOverlayButtons(void) {
 @implementation YMOverlayHelpers
 
 + (NSString *)speedLabel:(float)rate {
-    NSNumberFormatter *formatter = [[NSNumberFormatter alloc] init];
-    formatter.numberStyle = NSNumberFormatterDecimalStyle;
-    formatter.minimumFractionDigits = 0;
-    formatter.maximumFractionDigits = 2;
-    NSString *rateString = [formatter stringFromNumber:[NSNumber numberWithFloat:rate]];
+    static NSNumberFormatter *formatter = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        formatter = [[NSNumberFormatter alloc] init];
+        formatter.numberStyle = NSNumberFormatterDecimalStyle;
+        formatter.minimumFractionDigits = 0;
+        formatter.maximumFractionDigits = 2;
+    });
+    NSString *rateString = [formatter stringFromNumber:@(rate)];
     return [NSString stringWithFormat:@"%@x", rateString];
 }
 

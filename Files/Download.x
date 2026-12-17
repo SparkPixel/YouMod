@@ -384,17 +384,11 @@ NSString *YouModGlobalAuthHeader = nil;
         [view addGestureRecognizer:tap];
         objc_setAssociatedObject(view, @selector(YouModDownloadButtonTapped:), @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     } else if ([identifier isEqualToString:@"id.elements.list_item"]) {
-        NSString *desc = nil;
-        @try {
-            id<YouModDownloadComponentAccess> nodeController = (id<YouModDownloadComponentAccess>)view.keepalive_node.nodeController;
-            id firstOwner = [nodeController owningComponent];
-            id<YouModDownloadComponentAccess> firstOwnerAccess = (id<YouModDownloadComponentAccess>)firstOwner;
-            id secondOwner = [firstOwnerAccess owningComponent];
-            desc = [secondOwner description];
-        } @catch (id ex) {
-            return;
-        }
-        if ([desc containsString:@"download_button_inner.eml"]) {
+        id nodeController = view.keepalive_node.nodeController;
+        id firstOwner = [nodeController respondsToSelector:@selector(owningComponent)] ? [(id<YouModDownloadComponentAccess>)nodeController owningComponent] : nil;
+        id secondOwner = [firstOwner respondsToSelector:@selector(owningComponent)] ? [(id<YouModDownloadComponentAccess>)firstOwner owningComponent] : nil;
+        NSString *desc = YMComponentTemplate(secondOwner);
+        if (desc.length > 0 && [desc containsString:@"download_button_inner.eml"]) {
             view.userInteractionEnabled = YES;
             UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:view action:@selector(YouModHandleNewDownloadButtonTapped:)];
             tap.cancelsTouchesInView = YES;

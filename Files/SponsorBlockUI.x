@@ -164,6 +164,8 @@ static const NSInteger SBMarkerRoundsRight = 2;
     [CATransaction commit];
 }
 
+static const void *kSBDecorationLastKey = &kSBDecorationLastKey;
+
 + (void)rebuildMarkersInDecorationView:(UIView *)view {
     // Stamps live on the bar view: YouTube swaps decoration subviews, and a fresh view reads the same stamps.
     UIView *barView = view.superview;
@@ -174,18 +176,32 @@ static const NSInteger SBMarkerRoundsRight = 2;
 
     // Disabled or no segments: remove existing markers.
     if (![YMSBMarkerHelpers markersEnabledForContext:context] || segments.count == 0) {
-        [YMSBMarkerHelpers removeMarkerContainerFromLayer:view.layer];
+        if (objc_getAssociatedObject(view, kSBDecorationLastKey)) {
+            objc_setAssociatedObject(view, kSBDecorationLastKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [YMSBMarkerHelpers removeMarkerContainerFromLayer:view.layer];
+        }
         return;
     }
 
     // Transient states (model not ready, zero size): keep the old container to avoid blinking.
     CGFloat start = 0.0, end = 0.0;
     if (![YMSBMarkerHelpers getDecorationViewTimeRange:view start:&start end:&end]) return;
+    CGFloat barWidth = view.bounds.size.width;
     CGFloat barHeight = view.bounds.size.height;
-    if (view.bounds.size.width <= 0 || barHeight <= 0) return;
+    if (barWidth <= 0 || barHeight <= 0) return;
 
     CGFloat videoEnd = [[[view valueForKey:@"_model"] playingState] totalTimeSec];
     BOOL roundEnds = [YMSBMarkerHelpers decorationCanApplyRoundedCorners:view];
+
+    // Skip redundant CALayer teardown/recreation when layoutSubviews fires with unchanged geometry & segments.
+    NSArray *stateKey = @[@((uintptr_t)segments), @(segments.count), @(start), @(end), @(videoEnd), @(roundEnds), @(barWidth), @(barHeight)];
+    NSArray *prevKey = objc_getAssociatedObject(view, kSBDecorationLastKey);
+    if (prevKey && [prevKey isEqualToArray:stateKey]) return;
+    objc_setAssociatedObject(view, kSBDecorationLastKey, stateKey, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+    // Always remove the previous marker container from view.layer to prevent unbounded CALayer leaks.
+    [YMSBMarkerHelpers removeMarkerContainerFromLayer:view.layer];
+
     // Round only the decoration ends touching the video bounds: left at 0, right at the total time.
     NSInteger endRounding = 0;
     if (roundEnds) {

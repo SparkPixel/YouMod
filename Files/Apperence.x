@@ -29,9 +29,10 @@ UIColor *YMOLEDDynamicColor(UIView *view, UIColor *lightColor) {
 - (UIColor *)backgroundColor:(NSInteger)pageStyle { return pageStyle == 1 ? [UIColor blackColor] : %orig; }
 %end
 
-void YouModApplyOLEDToDisplayView(_ASDisplayView *view, NSString *iden) {
+void YouModApplyOLEDToDisplayView(_ASDisplayView *view, NSString *iden, UIViewController *controller) {
     BOOL glass = YouModLiquidGlassActive();
-    UIViewController *controller = view._viewControllerForAncestor;
+    BOOL oled = IS_ENABLED(OLEDTheme);
+    if (!glass && !oled) return;
     if ([controller isKindOfClass:%c(YTActionSheetDialogViewController)] || [controller isKindOfClass:%c(YTBottomSheetController)]) {
         if ([view.superview.accessibilityIdentifier isEqualToString:@"eml.animated_subscribe_button"]) return;
         if (glass) {
@@ -40,52 +41,64 @@ void YouModApplyOLEDToDisplayView(_ASDisplayView *view, NSString *iden) {
             view.backgroundColor = [UIColor clearColor];
             return;
         }
-        if (IS_ENABLED(OLEDTheme)) {
+        if (oled) {
             view.backgroundColor = YMOLEDDynamicColor(view, [UIColor clearColor]);
         }
         return;
     }
-    if (!IS_ENABLED(OLEDTheme)) return;
+    if (!oled) return;
     if ([controller isKindOfClass:%c(YTRelatedVideosCollectionViewController)]) return;
-    static NSSet *blackViews = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        blackViews = [NSSet setWithObjects:
-            @"id.elements.components.comment_composer",
-            @"id.subs.subscriptions_channel_bar",
-            @"eml.cvr",
-            @"eml.vwc",
-            @"intro_dialog",
-            @"PAmedia_hub_device_picker.engagement_panel_header", nil
-        ];
-    });
-    if ([blackViews containsObject:iden]) {
-        view.backgroundColor = YMOLEDDynamicColor(view, [UIColor clearColor]);
-    } else if ([iden isEqualToString:@"id.elements.components.filter_chip_bar"]) {
-        UIColor *dynamicColor = YMOLEDDynamicColor(view, [UIColor clearColor]);
-        view.backgroundColor = dynamicColor;
-        view.superview.backgroundColor = dynamicColor;
-    } else if ([iden isEqualToString:@"eml.live_chat_text_message"] && [controller isKindOfClass:%c(YCHAsyncLiveChatCollectionViewController)]) {
-        YCHAsyncLiveChatCollectionViewController *con = (YCHAsyncLiveChatCollectionViewController *)controller;
-        if ([con.view isKindOfClass:%c(YCHAsyncLiveChatImmersiveCollectionView)]) return;
-        view.backgroundColor = YMOLEDDynamicColor(view, [UIColor whiteColor]);
-    } else {
-        ELMNodeController *nodeCon = view.keepalive_node.nodeController;
-        NSString *desc = nil;
-        @try {
-            desc = [[[nodeCon performSelector:@selector(parent)] performSelector:@selector(owningComponent)] description];
-        } @catch (id ex) {}
-        if (desc != nil && ([desc containsString:@"live_chat_buy_flow_panel_header.eml"]
-            || [desc containsString:@"missing_content_view.eml"])) {
+    if (iden.length > 0) {
+        static NSSet *blackViews = nil;
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            blackViews = [NSSet setWithObjects:
+                @"id.elements.components.comment_composer",
+                @"id.subs.subscriptions_channel_bar",
+                @"eml.cvr",
+                @"eml.vwc",
+                @"intro_dialog",
+                @"PAmedia_hub_device_picker.engagement_panel_header", nil
+            ];
+        });
+        if ([blackViews containsObject:iden]) {
             view.backgroundColor = YMOLEDDynamicColor(view, [UIColor clearColor]);
-        } else {
-            desc = nil;
-            @try {
-                desc = [[[[nodeCon performSelector:@selector(parent)] performSelector:@selector(parent)] performSelector:@selector(owningComponent)] description];
-            } @catch (id ex) {
-                return;
-            }
-            if (desc != nil && [desc containsString:@"macro_markers_list_item.eml"]) {
+            return;
+        }
+        if ([iden isEqualToString:@"id.elements.components.filter_chip_bar"]) {
+            UIColor *dynamicColor = YMOLEDDynamicColor(view, [UIColor clearColor]);
+            view.backgroundColor = dynamicColor;
+            view.superview.backgroundColor = dynamicColor;
+            return;
+        }
+        if ([iden isEqualToString:@"eml.live_chat_text_message"] && [controller isKindOfClass:%c(YCHAsyncLiveChatCollectionViewController)]) {
+            YCHAsyncLiveChatCollectionViewController *con = (YCHAsyncLiveChatCollectionViewController *)controller;
+            if ([con.view isKindOfClass:%c(YCHAsyncLiveChatImmersiveCollectionView)]) return;
+            view.backgroundColor = YMOLEDDynamicColor(view, [UIColor whiteColor]);
+            return;
+        }
+    }
+    // Check component template URI directly via respondsToSelector: (no @try/@catch exception storms
+    // and no heavy [owningComponent description] serialization on every scrolling feed node).
+    ELMNodeController *nodeCon = view.keepalive_node.nodeController;
+    if (!nodeCon || ![nodeCon respondsToSelector:@selector(parent)]) return;
+    id parent1 = [nodeCon parent];
+    if (!parent1) return;
+    if ([parent1 respondsToSelector:@selector(owningComponent)]) {
+        ELMComponent *comp1 = [(ELMNodeController *)parent1 owningComponent];
+        NSString *uri1 = [comp1 respondsToSelector:@selector(templateURI)] ? [comp1 templateURI] : nil;
+        if (uri1.length > 0 && ([uri1 containsString:@"live_chat_buy_flow_panel_header.eml"]
+            || [uri1 containsString:@"missing_content_view.eml"])) {
+            view.backgroundColor = YMOLEDDynamicColor(view, [UIColor clearColor]);
+            return;
+        }
+    }
+    if ([parent1 respondsToSelector:@selector(parent)]) {
+        id parent2 = [(ELMNodeController *)parent1 parent];
+        if (parent2 && [parent2 respondsToSelector:@selector(owningComponent)]) {
+            ELMComponent *comp2 = [(ELMNodeController *)parent2 owningComponent];
+            NSString *uri2 = [comp2 respondsToSelector:@selector(templateURI)] ? [comp2 templateURI] : nil;
+            if (uri2.length > 0 && [uri2 containsString:@"macro_markers_list_item.eml"]) {
                 view.backgroundColor = YMOLEDDynamicColor(view, [UIColor clearColor]);
             }
         }
@@ -102,8 +115,8 @@ void YouModApplyOLEDCollectionView(ASCollectionView *view, NSString *iden) {
     %orig;
     for (UIView *sub in self.subviews) {
         if ([sub isKindOfClass:%c(YTELMView)]) {
-            UIView *view = sub.subviews[0];
-            view.backgroundColor = YouModLiquidGlassActive() ? [UIColor clearColor] : YMOLEDDynamicColor(view, [UIColor whiteColor]);
+            UIView *view = sub.subviews.firstObject;
+            if (view) view.backgroundColor = YouModLiquidGlassActive() ? [UIColor clearColor] : YMOLEDDynamicColor(view, [UIColor whiteColor]);
             break;
         }
     }

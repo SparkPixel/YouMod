@@ -1,4 +1,123 @@
 #import "Headers.h"
+#import <os/lock.h>
+
+// Thread-safe in-memory cache for NSUserDefaults hot reads, invalidated live
+// whenever NSUserDefaultsDidChangeNotification fires.
+static os_unfair_lock sYMPrefLock = OS_UNFAIR_LOCK_INIT;
+static uint64_t sYMPrefGen = 0;
+static NSMutableDictionary<NSString *, NSNumber *> *sYMBoolCache = nil;
+static NSMutableDictionary<NSString *, NSNumber *> *sYMIntCache = nil;
+static NSMutableDictionary<NSString *, NSNumber *> *sYMFloatCache = nil;
+static NSMutableDictionary<NSString *, id> *sYMArrayCache = nil;
+
+static void YMPrefCacheInvalidate(void) {
+    os_unfair_lock_lock(&sYMPrefLock);
+    sYMPrefGen++;
+    [sYMBoolCache removeAllObjects];
+    [sYMIntCache removeAllObjects];
+    [sYMFloatCache removeAllObjects];
+    [sYMArrayCache removeAllObjects];
+    os_unfair_lock_unlock(&sYMPrefLock);
+}
+
+static void YMEnsurePrefCache(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        os_unfair_lock_lock(&sYMPrefLock);
+        sYMBoolCache = [NSMutableDictionary dictionaryWithCapacity:128];
+        sYMIntCache = [NSMutableDictionary dictionaryWithCapacity:32];
+        sYMFloatCache = [NSMutableDictionary dictionaryWithCapacity:16];
+        sYMArrayCache = [NSMutableDictionary dictionaryWithCapacity:8];
+        os_unfair_lock_unlock(&sYMPrefLock);
+
+        [[NSNotificationCenter defaultCenter] addObserverForName:NSUserDefaultsDidChangeNotification
+                                                          object:nil
+                                                           queue:nil
+                                                      usingBlock:^(__unused NSNotification *note) {
+            YMPrefCacheInvalidate();
+        }];
+    });
+}
+
+%hook NSUserDefaults
+- (void)registerDefaults:(NSDictionary<NSString *, id> *)registrationDictionary {
+    %orig;
+    YMPrefCacheInvalidate();
+}
+%end
+
+BOOL YMPrefBool(NSString *key) {
+    if (!key) return NO;
+    YMEnsurePrefCache();
+    os_unfair_lock_lock(&sYMPrefLock);
+    NSNumber *cached = sYMBoolCache[key];
+    uint64_t gen = sYMPrefGen;
+    os_unfair_lock_unlock(&sYMPrefLock);
+    if (cached) return cached.boolValue;
+
+    BOOL val = [[NSUserDefaults standardUserDefaults] boolForKey:key];
+    os_unfair_lock_lock(&sYMPrefLock);
+    if (sYMPrefGen == gen) sYMBoolCache[key] = @(val);
+    os_unfair_lock_unlock(&sYMPrefLock);
+    return val;
+}
+
+NSInteger YMPrefInt(NSString *key) {
+    if (!key) return 0;
+    YMEnsurePrefCache();
+    os_unfair_lock_lock(&sYMPrefLock);
+    NSNumber *cached = sYMIntCache[key];
+    uint64_t gen = sYMPrefGen;
+    os_unfair_lock_unlock(&sYMPrefLock);
+    if (cached) return cached.integerValue;
+
+    NSInteger val = [[NSUserDefaults standardUserDefaults] integerForKey:key];
+    os_unfair_lock_lock(&sYMPrefLock);
+    if (sYMPrefGen == gen) sYMIntCache[key] = @(val);
+    os_unfair_lock_unlock(&sYMPrefLock);
+    return val;
+}
+
+float YMPrefFloat(NSString *key) {
+    if (!key) return 0.0f;
+    YMEnsurePrefCache();
+    os_unfair_lock_lock(&sYMPrefLock);
+    NSNumber *cached = sYMFloatCache[key];
+    uint64_t gen = sYMPrefGen;
+    os_unfair_lock_unlock(&sYMPrefLock);
+    if (cached) return cached.floatValue;
+
+    float val = [[NSUserDefaults standardUserDefaults] floatForKey:key];
+    os_unfair_lock_lock(&sYMPrefLock);
+    if (sYMPrefGen == gen) sYMFloatCache[key] = @(val);
+    os_unfair_lock_unlock(&sYMPrefLock);
+    return val;
+}
+
+NSArray *YMPrefArray(NSString *key) {
+    if (!key) return nil;
+    YMEnsurePrefCache();
+    os_unfair_lock_lock(&sYMPrefLock);
+    id cached = sYMArrayCache[key];
+    uint64_t gen = sYMPrefGen;
+    os_unfair_lock_unlock(&sYMPrefLock);
+    if (cached) return cached == [NSNull null] ? nil : cached;
+
+    NSArray *val = [[NSUserDefaults standardUserDefaults] arrayForKey:key];
+    os_unfair_lock_lock(&sYMPrefLock);
+    if (sYMPrefGen == gen) sYMArrayCache[key] = val ?: [NSNull null];
+    os_unfair_lock_unlock(&sYMPrefLock);
+    return val;
+}
+
+NSString *YMComponentTemplate(id comp) {
+    if (!comp) return nil;
+    if ([comp respondsToSelector:@selector(templateURI)]) {
+        NSString *uri = [(ELMComponent *)comp templateURI];
+        if (uri.length > 0) return uri;
+    }
+    return [comp description];
+}
 
 @implementation YMIconProvider
 

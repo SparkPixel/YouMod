@@ -180,15 +180,19 @@
 }
 %end
 
+%group DisableRTL
 %hook NSParagraphStyle
 + (NSWritingDirection)defaultWritingDirectionForLanguage:(id)lang { return IS_ENABLED(DisablesRTL) ? NSWritingDirectionLeftToRight : %orig; }
 + (NSWritingDirection)_defaultWritingDirection { return IS_ENABLED(DisablesRTL) ? NSWritingDirectionLeftToRight : %orig; }
 %end
+%end
 
+%group DeviceUI
 %hook UIDevice
 - (UIUserInterfaceIdiom)userInterfaceIdiom {
-    if (INTFORVAL(DeviceUIIndex) == 1) return UIUserInterfaceIdiomPad;
-    else if (INTFORVAL(DeviceUIIndex) == 2) return UIUserInterfaceIdiomPhone;
+    NSInteger idx = INTFORVAL(DeviceUIIndex);
+    if (idx == 1) return UIUserInterfaceIdiomPad;
+    else if (idx == 2) return UIUserInterfaceIdiomPhone;
     return %orig;
 }
 %end
@@ -199,6 +203,7 @@
     if (INTFORVAL(DeviceUIIndex) == 2 && [YMHelpers isPadHardware]) return UIUserInterfaceIdiomPad;
     return %orig;
 }
+%end
 %end
 
 %hook UIKeyboardImpl
@@ -211,16 +216,24 @@
     %orig;
     if (IS_ENABLED(HideInfoButtonPanel) && self.informationButton != nil) self.informationButton.hidden = YES;
     if (IS_ENABLED(HideSortFilerPanel) && self.sortFilterMenuButton != nil) self.sortFilterMenuButton.hidden = YES;
-    for (UIView *button in self.subviews) {
-        if ([button isKindOfClass:%c(YTQTMButton)]) {
-            YTIButtonRenderer *renderer = [button valueForKey:@"_buttonRenderer"];
-            if (renderer == nil) continue;
-            NSString *desc = [renderer description];
-            if ([desc containsString:@"FEcommunity_page"] && IS_ENABLED(HideCommunityButtonPanel)) {
-                button.hidden = YES;
-                break;
+    if (IS_ENABLED(HideCommunityButtonPanel)) {
+        for (UIView *button in self.subviews) {
+            if ([button isKindOfClass:%c(YTQTMButton)]) {
+                YTIButtonRenderer *renderer = [button valueForKey:@"_buttonRenderer"];
+                if (renderer == nil) continue;
+                NSData *data = [renderer isKindOfClass:%c(GPBMessage)] ? [(GPBMessage *)renderer data] : nil;
+                if (data.length >= 16 && memmem(data.bytes, data.length, "FEcommunity_page", 16) != NULL) {
+                    button.hidden = YES;
+                    break;
+                }
             }
         }
     }
 }
 %end
+
+%ctor {
+    %init;
+    if (INTFORVAL(DeviceUIIndex) != 0) %init(DeviceUI);
+    if (IS_ENABLED(DisablesRTL)) %init(DisableRTL);
+}

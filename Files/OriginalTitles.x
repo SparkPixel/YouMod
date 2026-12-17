@@ -339,20 +339,23 @@ static NSTimeInterval ymPausedUntil;
 + (NSAttributedString *)replacementFor:(NSAttributedString *)text node:(id)node {
     NSString *string = text.string;
     if (string.length < 3 || string.length > 300) return text;
+    NSString *original = nil;
     @synchronized (ymTranslations) {
-        NSString *original = ymTranslations[string];
+        original = ymTranslations[string];
         if (!original) {
             [ymNodes setObject:[string copy] forKey:node];
             return text;
         }
         [ymNodes removeObjectForKey:node];
-        NSMutableAttributedString *replaced = [text mutableCopy];
-        [replaced replaceCharactersInRange:NSMakeRange(0, string.length) withString:original];
-        return replaced;
     }
+    NSMutableAttributedString *replaced = [text mutableCopy];
+    [replaced replaceCharactersInRange:NSMakeRange(0, string.length) withString:original];
+    return replaced;
 }
 
 @end
+
+static volatile BOOL sYMOriginalTitlesEnabled = NO;
 
 #pragma mark - Hooks
 
@@ -360,7 +363,7 @@ static NSTimeInterval ymPausedUntil;
 
 %hook GPBMessage
 - (id)initWithData:(NSData *)data extensionRegistry:(id)registry error:(NSError **)error {
-    if (IS_ENABLED(NoTranslatedTitles) && data.length > 2048 && [NSStringFromClass(object_getClass(self)) hasSuffix:@"Response"]) {
+    if (sYMOriginalTitlesEnabled && data.length > 2048 && [NSStringFromClass(object_getClass(self)) hasSuffix:@"Response"]) {
         [YMOriginalTitles scanResponse:[data copy]];
     }
     return %orig;
@@ -369,7 +372,7 @@ static NSTimeInterval ymPausedUntil;
 
 %hook ASTextNode
 - (void)setAttributedText:(NSAttributedString *)text {
-    %orig(text && IS_ENABLED(NoTranslatedTitles) ? [YMOriginalTitles replacementFor:text node:self] : text);
+    %orig(sYMOriginalTitlesEnabled && text ? [YMOriginalTitles replacementFor:text node:self] : text);
 }
 %end
 
@@ -383,5 +386,12 @@ static NSTimeInterval ymPausedUntil;
     ymOriginals = [NSMutableDictionary dictionary];
     ymRequested = [NSMutableSet set];
     ymNodes = [NSMapTable weakToStrongObjectsMapTable];
+    sYMOriginalTitlesEnabled = IS_ENABLED(NoTranslatedTitles);
+    [[NSNotificationCenter defaultCenter] addObserverForName:NSUserDefaultsDidChangeNotification
+                                                      object:nil
+                                                       queue:nil
+                                                  usingBlock:^(__unused NSNotification *note) {
+        sYMOriginalTitlesEnabled = [[NSUserDefaults standardUserDefaults] boolForKey:NoTranslatedTitles];
+    }];
     %init(OriginalTitles);
 }

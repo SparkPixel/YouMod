@@ -49,7 +49,20 @@ static void ymLoadList(NSString *name, void (^assign)(NSSet *handles)) {
 }
 
 static void ymLoadEnabledLists(void) {
-    static BOOL blockRequested = NO, warnRequested = NO;
+    static BOOL blockRequested = NO, warnRequested = NO, cacheLoaded = NO;
+    BOOL anyEnabled = IS_ENABLED(AiSListBlockHome) || IS_ENABLED(AiSListBlockSearch) || IS_ENABLED(AiSListWarnHome) || IS_ENABLED(AiSListWarnSearch) || IS_ENABLED(AiSListReportMenu);
+    if (!anyEnabled) return;
+    if (!cacheLoaded) {
+        cacheLoaded = YES;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            NSDictionary *disk = [NSDictionary dictionaryWithContentsOfFile:ymAiSListFile(@"AiSListVideos.plist")];
+            if (disk.count > 0 && disk.count <= 20000) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [ymVideoHandles addEntriesFromDictionary:disk];
+                });
+            }
+        });
+    }
     if (!blockRequested && (IS_ENABLED(AiSListBlockHome) || IS_ENABLED(AiSListBlockSearch) || IS_ENABLED(AiSListReportMenu))) {
         blockRequested = YES;
         ymLoadList(@"blocklist", ^(NSSet *handles) { ymBlocklist = handles; });
@@ -223,7 +236,10 @@ NSArray *YouModFilterAiSList(YTInnerTubeCollectionViewController *controller, NS
         dispatch_group_t group = dispatch_group_create();
         for (NSString *videoID in unknown) ymLookUpHandle(videoID, group);
         dispatch_group_notify(group, dispatch_get_main_queue(), ^{
-            [ymVideoHandles writeToFile:ymAiSListFile(@"AiSListVideos.plist") atomically:YES];
+            NSDictionary *snapshot = [ymVideoHandles copy];
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                [snapshot writeToFile:ymAiSListFile(@"AiSListVideos.plist") atomically:YES];
+            });
             for (NSString *videoID in unknown) {
                 if (!ymIsListed(ymVideoHandles[videoID], lists)) continue;
                 [weakController displaySectionsWithReloadingSectionControllerByRenderer:nil];
@@ -392,8 +408,7 @@ NSArray<YMSettingsItem *> *YouModAiSListSettingsItems(void) {
 
 %ctor {
     %init;
-    ymVideoHandles = [NSMutableDictionary dictionaryWithContentsOfFile:ymAiSListFile(@"AiSListVideos.plist")] ?: [NSMutableDictionary dictionary];
-    if (ymVideoHandles.count > 20000) [ymVideoHandles removeAllObjects];
+    ymVideoHandles = [NSMutableDictionary dictionary];
     ymPendingVideos = [NSMutableSet set];
     ymAiSession = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration];
     ymLoadEnabledLists();

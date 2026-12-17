@@ -45,23 +45,23 @@ static void YouModRemoveShortsOverlayButton(_ASDisplayView *dpView) {
         @"reel_save_button.eml" : @(IS_ENABLED(RemoveShortsSaveButton)),
         @"id.reel_ask_button" : @(IS_ENABLED(RemoveShortsAskButton))
     };
+    BOOL removeSave = IS_ENABLED(RemoveShortsSaveButton);
     ASDisplayNode *node = dpView.keepalive_node;
     for (NSString *button in buttonsList) {
         if ([buttonsList[button] boolValue]) {
             for (ASDisplayNode *child in node.yogaChildren.copy) {
-                if ([child.description containsString:button]) [node removeYogaChild:child];
-                else if (IS_ENABLED(RemoveShortsSaveButton)) {
-                    NSString *desc = nil;
-                    @try {
-                        desc = [[[[child nodeController] performSelector:@selector(owningComponent)] performSelector:@selector(owningComponent)] description];
-                    } @catch (id ex) {
-                        continue;
-                    }
-                    if (desc != nil && [desc containsString:button]) [node removeYogaChild:child];
+                if ([child.accessibilityIdentifier isEqualToString:button] || [child.description containsString:button]) {
+                    [node removeYogaChild:child];
+                } else if (removeSave && [button isEqualToString:@"reel_save_button.eml"]) {
+                    ELMNodeController *nc = [child respondsToSelector:@selector(nodeController)] ? [child nodeController] : nil;
+                    ELMComponent *ow1 = [nc respondsToSelector:@selector(owningComponent)] ? [nc owningComponent] : nil;
+                    ELMComponent *ow2 = [ow1 respondsToSelector:@selector(owningComponent)] ? [ow1 owningComponent] : nil;
+                    NSString *uri = YMComponentTemplate(ow2);
+                    if (uri.length > 0 && [uri containsString:button]) [node removeYogaChild:child];
                 }
             }
         }
-    }   
+    }
 }
 
 %hook YTReelPlayerViewController
@@ -158,68 +158,86 @@ void YouModRemoveShortsPausedButtons(_ASDisplayView *self, NSString *iden) {
     }
 }
 
-void YouModFilterShortsDisplayView(_ASDisplayView *view, NSString *iden) {
-    UIViewController *con = view._viewControllerForAncestor;
+void YouModFilterShortsDisplayView(_ASDisplayView *view, NSString *iden, UIViewController *con) {
     BOOL isShorts = [con isKindOfClass:%c(YTShortsPlayerViewController)] || [con isKindOfClass:%c(YTShortsContentPresenter)];
-    if (([iden isEqualToString:@"id.sponsor_button"] || [iden isEqualToString:@"eml.reel_sponsor_button"]) && IS_ENABLED(HideSponsorButton)) {
+    if (iden.length > 0 && IS_ENABLED(HideSponsorButton) && ([iden isEqualToString:@"id.sponsor_button"] || [iden isEqualToString:@"eml.reel_sponsor_button"])) {
         if (![con isKindOfClass:%c(YTWatchNextResultsViewController)] && !isShorts) return;
         ASDisplayNode *supNode = ((_ASDisplayView *)view.superview).keepalive_node;
         for (ASDisplayNode *child in supNode.yogaChildren) {
-            if ([child.description containsString:@"sponsor_button"]) {
+            if ([child.accessibilityIdentifier containsString:@"sponsor_button"] || [child.description containsString:@"sponsor_button"]) {
                 [supNode removeYogaChild:child];
                 break;
             }
         }
+        return;
     }
-    else if (!isShorts) return;
-    else if (([iden isEqualToString:@"product_sticker.main_target"] || [iden isEqualToString:@"product_sticker.secondary_target"]) && IS_ENABLED(HideShortsProducts)) view.hidden = YES;
-    else if ([iden isEqualToString:@"id.elements.components.suggested_action"] && IS_ENABLED(HideShortsRecbar)) view.hidden = YES;
-    else if ([iden isEqualToString:@"eml.shorts-disclosures"] && IS_ENABLED(RemoveShortsDisclosure)) {
-        _ASDisplayView *dpView = (_ASDisplayView *)((_ASDisplayView *)view.superview).superview;
-        ASDisplayNode *node = dpView.keepalive_node;
-        _ASDisplayView *maindpView = (_ASDisplayView *)dpView.superview;
-        ASDisplayNode *mainNode = maindpView.keepalive_node;
-        [mainNode removeYogaChild:node];
-    } else if (IS_ENABLED(RemoveShortsSubButton) && [iden hasSuffix:@"_subscribe_button"] && [iden hasPrefix:@"eml."]) {
-        if ([iden isEqualToString:@"eml.animated_subscribe_button"] || [iden isEqualToString:@"eml.compact_subscribe_button"]) {
-            view.hidden = YES;
-        } else if ([iden isEqualToString:@"eml.compact_avatar_subscribe_button"]) {
-            ASDisplayNode *node = ((_ASDisplayView *)view).keepalive_node;
-            [node removeYogaChild:node.yogaChildren.lastObject];
-            [view setValue:nil forKey:@"_gestureRecognizers"];
+    if (!isShorts) return;
+    if (iden.length > 0) {
+        if (([iden isEqualToString:@"product_sticker.main_target"] || [iden isEqualToString:@"product_sticker.secondary_target"]) && IS_ENABLED(HideShortsProducts)) { view.hidden = YES; return; }
+        if ([iden isEqualToString:@"id.elements.components.suggested_action"] && IS_ENABLED(HideShortsRecbar)) { view.hidden = YES; return; }
+        if ([iden isEqualToString:@"eml.shorts-disclosures"] && IS_ENABLED(RemoveShortsDisclosure)) {
+            _ASDisplayView *dpView = (_ASDisplayView *)((_ASDisplayView *)view.superview).superview;
+            ASDisplayNode *node = dpView.keepalive_node;
+            _ASDisplayView *maindpView = (_ASDisplayView *)dpView.superview;
+            ASDisplayNode *mainNode = maindpView.keepalive_node;
+            [mainNode removeYogaChild:node];
+            return;
         }
-    } else if ([iden isEqualToString:@"eml.shorts-video-title-new"] && IS_ENABLED(RemoveShortsVideoTitle)) {
-        _ASDisplayView *title = view;
-        for (int i=0; i<3; i++) title = (_ASDisplayView *)title.superview;
-        ASDisplayNode *node = title.keepalive_node;
-        title = (_ASDisplayView *)title.superview;
-        [title.keepalive_node removeYogaChild:node];
-    } else if ([iden isEqualToString:@"eml.reel_channel_bar.channel_name"] && IS_ENABLED(RemoveShortsChannelName)) {
-        _ASDisplayView *bruh = view;
-        for (int i=0; i<=1; i++) bruh = (_ASDisplayView *)bruh.superview;
-        ASDisplayNode *node = bruh.keepalive_node;
-        [node removeYogaChild:node.yogaChildren.lastObject];
-    } else if ([iden isEqualToString:@"decorated-avatar-id"] && IS_ENABLED(RemoveShortsChannelProfile)) {
-        ASDisplayNode *node = ((_ASDisplayView *)view.superview).keepalive_node;
-        [node removeYogaChild:node.yogaChildren.firstObject];
-    } else {
-        ASDisplayNode *no = view.keepalive_node;
-        NSString *desc = nil;
-        @try {
-            desc = [[[no nodeController] performSelector:@selector(owningComponent)] description];
-        } @catch (...) {}
-        BOOL isCommentBar = [desc containsString:@"participation_bar.eml"] && IS_ENABLED(RemoveShortsCommentBar);
-        if (desc != nil && (isCommentBar || ([desc containsString:@"in_short_survey.eml"] && IS_ENABLED(HideSurveys)))) {
+        if (IS_ENABLED(RemoveShortsSubButton) && [iden hasSuffix:@"_subscribe_button"] && [iden hasPrefix:@"eml."]) {
+            if ([iden isEqualToString:@"eml.animated_subscribe_button"] || [iden isEqualToString:@"eml.compact_subscribe_button"]) {
+                view.hidden = YES;
+            } else if ([iden isEqualToString:@"eml.compact_avatar_subscribe_button"]) {
+                ASDisplayNode *node = ((_ASDisplayView *)view).keepalive_node;
+                [node removeYogaChild:node.yogaChildren.lastObject];
+                [view setValue:nil forKey:@"_gestureRecognizers"];
+            }
+            return;
+        }
+        if ([iden isEqualToString:@"eml.shorts-video-title-new"] && IS_ENABLED(RemoveShortsVideoTitle)) {
+            _ASDisplayView *title = view;
+            for (int i=0; i<3; i++) title = (_ASDisplayView *)title.superview;
+            ASDisplayNode *node = title.keepalive_node;
+            title = (_ASDisplayView *)title.superview;
+            [title.keepalive_node removeYogaChild:node];
+            return;
+        }
+        if ([iden isEqualToString:@"eml.reel_channel_bar.channel_name"] && IS_ENABLED(RemoveShortsChannelName)) {
+            _ASDisplayView *bruh = view;
+            for (int i=0; i<=1; i++) bruh = (_ASDisplayView *)bruh.superview;
+            ASDisplayNode *node = bruh.keepalive_node;
+            [node removeYogaChild:node.yogaChildren.lastObject];
+            return;
+        }
+        if ([iden isEqualToString:@"decorated-avatar-id"] && IS_ENABLED(RemoveShortsChannelProfile)) {
+            ASDisplayNode *node = ((_ASDisplayView *)view.superview).keepalive_node;
+            [node removeYogaChild:node.yogaChildren.firstObject];
+            return;
+        }
+    }
+    const BOOL rmCommentBar = IS_ENABLED(RemoveShortsCommentBar);
+    const BOOL hideSurveys = IS_ENABLED(HideSurveys);
+    const BOOL rmRelated = IS_ENABLED(RemoveShortsRelatedButtons);
+    if (!rmCommentBar && !hideSurveys && !rmRelated) return;
+
+    ASDisplayNode *no = view.keepalive_node;
+    ELMNodeController *nc = [no respondsToSelector:@selector(nodeController)] ? [no nodeController] : nil;
+    if (!nc) return;
+    if ((rmCommentBar || hideSurveys) && [nc respondsToSelector:@selector(owningComponent)]) {
+        ELMComponent *ow = [nc owningComponent];
+        NSString *uri = [ow respondsToSelector:@selector(templateURI)] ? [ow templateURI] : nil;
+        if (uri.length > 0 && ((rmCommentBar && [uri containsString:@"participation_bar.eml"]) || (hideSurveys && [uri containsString:@"in_short_survey.eml"]))) {
             ASDisplayNode *supNode = ((_ASDisplayView *)view.superview).keepalive_node;
             [supNode removeYogaChild:no];
-        } else {
-            desc = nil;
-            @try {
-                desc = [[[[no nodeController] performSelector:@selector(children)] performSelector:@selector(firstObject)] description];
-            } @catch (...) {
-                return;
-            }
-            if (desc != nil && [desc containsString:@"reel_carousel.eml"] && IS_ENABLED(RemoveShortsRelatedButtons)) {
+            return;
+        }
+    }
+    if (rmRelated && [nc respondsToSelector:@selector(children)]) {
+        NSArray *children = [nc children];
+        id first = [children isKindOfClass:[NSArray class]] ? children.firstObject : nil;
+        if (first) {
+            ELMComponent *ow = [first respondsToSelector:@selector(owningComponent)] ? [(ELMNodeController *)first owningComponent] : nil;
+            NSString *uri = ow ? YMComponentTemplate(ow) : [first description];
+            if (uri.length > 0 && [uri containsString:@"reel_carousel.eml"]) {
                 ASDisplayNode *supNode = ((_ASDisplayView *)view.superview).keepalive_node;
                 [supNode removeYogaChild:no];
             }

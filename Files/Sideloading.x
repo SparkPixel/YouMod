@@ -1,22 +1,30 @@
 // All Codes are adapt from YTLite and uYouEnhanced + Some of my research
 #import "Headers.h"
 
-// AccessGroupID
+// AccessGroupID (cached once to avoid repeated synchronous securityd XPC & CFDictionaryRef leaks)
 static NSString *accessGroupID() {
-    NSDictionary *query = [NSDictionary dictionaryWithObjectsAndKeys:
-                           (__bridge NSString *)kSecClassGenericPassword, (__bridge NSString *)kSecClass,
-                           @"bundleSeedID", kSecAttrAccount,
-                           @"", kSecAttrService,
-                           (id)kCFBooleanTrue, kSecReturnAttributes,
-                           nil];
-    CFDictionaryRef result = nil;
-    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, (CFTypeRef *)&result);
-    if (status == errSecItemNotFound) {
-        status = SecItemAdd((__bridge CFDictionaryRef)query, (CFTypeRef *)&result);
-        if (status != errSecSuccess) return nil;
-    }
-    NSString *accessGroup = [(__bridge NSDictionary *)result objectForKey:(__bridge NSString *)kSecAttrAccessGroup];
-    return accessGroup;
+    static NSString *cachedGroup = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSDictionary *query = @{
+            (__bridge NSString *)kSecClass: (__bridge NSString *)kSecClassGenericPassword,
+            (__bridge NSString *)kSecAttrAccount: @"bundleSeedID",
+            (__bridge NSString *)kSecAttrService: @"",
+            (__bridge NSString *)kSecReturnAttributes: (id)kCFBooleanTrue
+        };
+        CFDictionaryRef result = NULL;
+        OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, (CFTypeRef *)&result);
+        if (status == errSecItemNotFound) {
+            status = SecItemAdd((__bridge CFDictionaryRef)query, (CFTypeRef *)&result);
+        }
+        if (status == errSecSuccess && result) {
+            NSDictionary *dict = CFBridgingRelease(result);
+            cachedGroup = [dict[(__bridge NSString *)kSecAttrAccessGroup] copy];
+        } else if (result) {
+            CFRelease(result);
+        }
+    });
+    return cachedGroup;
 }
 
 // IAmYouTube (https://github.com/PoomSmart/IAmYouTube)
@@ -75,12 +83,20 @@ static NSString *accessGroupID() {
 - (NSDictionary *)infoDictionary {
     NSDictionary *dict = %orig;
     if (![self isEqual:NSBundle.mainBundle]) return dict;
-    NSMutableDictionary *info = [dict mutableCopy];
-    if (info[@"CFBundleIdentifier"]) info[@"CFBundleIdentifier"] = YT_BUNDLE_ID;
-    if (info[@"CFBundleDisplayName"]) info[@"CFBundleDisplayName"] = YT_NAME;
-    if (info[@"CFBundleName"]) info[@"CFBundleName"] = YT_NAME;
-    if (info[@"UIDesignRequiresCompatibility"] && IS_ENABLED(LiquidGlass)) info[@"UIDesignRequiresCompatibility"] = @NO;
-    return info;
+    BOOL glass = IS_ENABLED(LiquidGlass);
+    static NSDictionary *sCachedInfo = nil;
+    static BOOL sCachedGlass = NO;
+    @synchronized (NSBundle.class) {
+        if (sCachedInfo && sCachedGlass == glass) return sCachedInfo;
+        NSMutableDictionary *info = [dict mutableCopy];
+        if (info[@"CFBundleIdentifier"]) info[@"CFBundleIdentifier"] = YT_BUNDLE_ID;
+        if (info[@"CFBundleDisplayName"]) info[@"CFBundleDisplayName"] = YT_NAME;
+        if (info[@"CFBundleName"]) info[@"CFBundleName"] = YT_NAME;
+        if (info[@"UIDesignRequiresCompatibility"] && glass) info[@"UIDesignRequiresCompatibility"] = @NO;
+        sCachedInfo = [info copy];
+        sCachedGlass = glass;
+        return sCachedInfo;
+    }
 }
 - (id)objectForInfoDictionaryKey:(NSString *)key {
     if (![self isEqual:NSBundle.mainBundle]) return %orig;

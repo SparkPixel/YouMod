@@ -248,8 +248,14 @@
 
 #define SABRDownload @"YouModSABRDownload"
 
-#define IS_ENABLED(k) [[NSUserDefaults standardUserDefaults] boolForKey:k]
-#define INTFORVAL(v) [[NSUserDefaults standardUserDefaults] integerForKey:v]
+extern BOOL YMPrefBool(NSString *key);
+extern NSInteger YMPrefInt(NSString *key);
+extern float YMPrefFloat(NSString *key);
+extern NSArray *YMPrefArray(NSString *key);
+extern NSString *YMComponentTemplate(id comp);
+
+#define IS_ENABLED(k) YMPrefBool(k)
+#define INTFORVAL(v) YMPrefInt(v)
 #define FixPlaybackIssues @"YouModFixPlaybackIssues"
 #define MuteButton @"YouModMuteButton"
 #define SpeedButton @"YouModSpeedButton"
@@ -507,7 +513,7 @@
 #define SB_ACTION_KEY(cat) [NSString stringWithFormat:@"YouModSBAction_%@", cat]
 #define SB_COLOR_KEY(cat) [NSString stringWithFormat:@"YouModSBColor_%@", cat]
 
-#define FLOAT_FOR_KEY(k) [[NSUserDefaults standardUserDefaults] floatForKey:k]
+#define FLOAT_FOR_KEY(k) YMPrefFloat(k)
 
 #define YT_BUNDLE_ID @"com.google.ios.youtube"
 #define YT_NAME @"YouTube"
@@ -964,14 +970,14 @@ extern NSString *YouModGlobalAuthHeader;
 #define LOC(x) [[YMHelpers bundle] localizedStringForKey:x value:nil table:nil]
 
 // _ASDisplayView/YTELMViewController centralized helpers
-extern void YouModApplyOLEDToDisplayView(_ASDisplayView *view, NSString *iden);
-extern void YouModFilterAdsDisplayView(_ASDisplayView *view, NSString *iden);
+extern void YouModApplyOLEDToDisplayView(_ASDisplayView *view, NSString *iden, UIViewController *controller);
+extern void YouModFilterAdsDisplayView(_ASDisplayView *view, NSString *iden, UIViewController *controller);
 extern void YouModConfigureDownloadButton(_ASDisplayView *view, NSString *iden);
 extern void YouModSetupDownloadGestures(_ASDisplayView *view, NSString *iden);
 extern void YouModHandleCommentLongPressAction(_ASDisplayView *view);
 extern void YouModHandlePostLongPressAction(_ASDisplayView *view);
 extern void YouModHandleDownloadButtonAction(_ASDisplayView *view);
-extern void YouModFilterShortsDisplayView(_ASDisplayView *view, NSString *iden);
+extern void YouModFilterShortsDisplayView(_ASDisplayView *view, NSString *iden, UIViewController *controller);
 extern void YouModRemoveShortsPausedButtons(_ASDisplayView *view, NSString *iden);
 extern void YouModApplyOLEDCollectionView(ASCollectionView *view, NSString *iden);
 extern void YouModRemoveDrawerAds(YTELMViewController *self);

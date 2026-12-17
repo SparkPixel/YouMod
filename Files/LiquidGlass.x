@@ -22,9 +22,11 @@ BOOL YMHostBundleSupportsLiquidGlass(void) {
 // loads the Glass group below. Shared so other theming (the OLED black theme)
 // can stay out of its way.
 BOOL YouModLiquidGlassActive(void) {
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    if ([defaults objectForKey:LiquidGlass] == nil) [defaults registerDefaults:@{LiquidGlass: @YES}];
-    return YMHostBundleSupportsLiquidGlass() && [defaults boolForKey:LiquidGlass];
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        [[NSUserDefaults standardUserDefaults] registerDefaults:@{LiquidGlass: @YES}];
+    });
+    return YMHostBundleSupportsLiquidGlass() && IS_ENABLED(LiquidGlass);
 }
 
 static UIVisualEffect *YMCreateSystemBarGlassEffect(void) {
@@ -132,6 +134,7 @@ void YouModApplyLiquidGlassToView(UIView *view, BOOL wantsBackground) {
 %hook YTChipCloudChipView
 - (void)didMoveToWindow {
     %orig;
+    if (!self.window) return;
     if (self.renderer && [self.renderer.description containsString:@"STYLE_FULL_SCREEN_RELATED"]) return;
     YouModApplyLiquidGlassToView(self, YES);
 }
