@@ -119,7 +119,7 @@ jobs:
         env:
           IPA_URL: ${{ inputs.ipa_url }}
         run: |
-          wget "$IPA_URL" --quiet --no-verbose --tries=3 --retry-connrefused -O youtube.ipa
+          curl -fSL --retry 3 -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" "$IPA_URL" -o youtube.ipa
 
       - name: Validate IPA
         run: |
