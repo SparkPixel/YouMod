@@ -132,8 +132,7 @@ jobs:
 
       - name: Get YouTube Version 
         run: |
-          unzip -q youtube.ipa -d ytextracted
-          echo "YT_VERSION=$(python3 -c "import plistlib; print(plistlib.load(open('ytextracted/Payload/YouTube.app/Info.plist','rb'))['CFBundleVersion'])")" >> $GITHUB_ENV
+          python3 -c "import zipfile, plistlib; z=zipfile.ZipFile('youtube.ipa'); z.extract('Payload/YouTube.app/YouTube','ytextracted'); print('YT_VERSION=' + plistlib.loads(z.read('Payload/YouTube.app/Info.plist'))['CFBundleVersion'])" >> $GITHUB_ENV
 
       - name: Download Custom App Icon
         if: ${{ inputs.icon_url != '' }}
