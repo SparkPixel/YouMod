@@ -133,7 +133,7 @@ jobs:
       - name: Get YouTube Version 
         run: |
           unzip -q youtube.ipa -d ytextracted
-          echo "YT_VERSION=$(grep -A 1 '<key>CFBundleVersion</key>' ytextracted/Payload/YouTube.app/Info.plist | grep '<string>' | awk -F'[><]' '{print $3}')" >> $GITHUB_ENV
+          echo "YT_VERSION=$(python3 -c "import plistlib; print(plistlib.load(open('ytextracted/Payload/YouTube.app/Info.plist','rb'))['CFBundleVersion'])")" >> $GITHUB_ENV
 
       - name: Download Custom App Icon
         if: ${{ inputs.icon_url != '' }}
