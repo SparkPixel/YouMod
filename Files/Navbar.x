@@ -37,29 +37,30 @@ static UIImage *YMCustomTopbarLogoImage(BOOL darkMode) {
     NSString *wordmark = @"YouTube";
     CGSize textSize = [wordmark sizeWithAttributes:attrs];
 
-    const CGFloat badgeW = 28.5;
-    const CGFloat badgeH = 20.0;
-    const CGFloat haloPad = 1.15;
+    const CGFloat leadingPad = 15.0;
+    const CGFloat badgeW = 27.8;
+    const CGFloat badgeH = 19.2;
+    const CGFloat haloPad = 1.05;
     const CGFloat spacing = 4.5;
     const CGFloat canvasH = 24.0;
-    const CGFloat canvasW = ceil(haloPad + badgeW + haloPad + spacing + textSize.width + 1.0);
+    const CGFloat canvasW = ceil(leadingPad + 0.5 + haloPad + badgeW + haloPad + spacing + textSize.width + 1.0);
 
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
     format.opaque = NO;
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(canvasW, canvasH) format:format];
     UIImage *img = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
         CGContextRef cg = ctx.CGContext;
-        CGRect haloRect = CGRectMake(0.5, (canvasH - (badgeH + haloPad * 2.0)) / 2.0, badgeW + haloPad * 2.0, badgeH + haloPad * 2.0);
+        CGRect haloRect = CGRectMake(leadingPad + 0.5, (canvasH - (badgeH + haloPad * 2.0)) / 2.0, badgeW + haloPad * 2.0, badgeH + haloPad * 2.0);
         CGRect badgeRect = CGRectInset(haloRect, haloPad, haloPad);
 
         // Crisp electric-cyan cutout halo echoing the custom app icon
-        UIBezierPath *haloPath = [UIBezierPath bezierPathWithRoundedRect:haloRect cornerRadius:6.2];
+        UIBezierPath *haloPath = [UIBezierPath bezierPathWithRoundedRect:haloRect cornerRadius:5.9];
         [[UIColor colorWithRed:92.0 / 255.0 green:225.0 / 255.0 blue:230.0 / 255.0 alpha:(darkMode ? 0.92 : 0.96)] setFill];
         [haloPath fill];
 
         // Coral-pink -> orchid -> electric-violet YouTube play pill
         CGContextSaveGState(cg);
-        UIBezierPath *badgePath = [UIBezierPath bezierPathWithRoundedRect:badgeRect cornerRadius:5.2];
+        UIBezierPath *badgePath = [UIBezierPath bezierPathWithRoundedRect:badgeRect cornerRadius:5.0];
         [badgePath addClip];
 
         CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
