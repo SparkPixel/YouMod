@@ -11,17 +11,10 @@ UIViewController *YouModAppViewController() {
 - (BOOL)iosEnableImmersiveLivePlayerVideoQuality { return IS_ENABLED(EnablesShortsQuality) ? YES : %orig; }
 - (BOOL)iosEnableShortsPlayerVideoQuality { return IS_ENABLED(EnablesShortsQuality) ? YES : %orig; }
 - (BOOL)iosEnableShortsPlayerVideoQualityRestartVideo { return IS_ENABLED(EnablesShortsQuality) ? YES : %orig; }
-- (BOOL)iosEnableSimplerTitleInShortsVideoQualityPicker { return IS_ENABLED(EnablesShortsQuality) ? YES : %orig; }
-- (BOOL)enablePlayerBarForVerticalVideoWhenControlsHiddenInFullscreen { return IS_ENABLED(ShowShortsSeekbar) ? YES : %orig; }
 %end
 
 // Always show Shorts seekbar
 %hook YTShortsPlayerViewController
-- (BOOL)shouldAlwaysEnablePlayerBar { return IS_ENABLED(ShowShortsSeekbar) ? YES : %orig; }
-- (BOOL)shouldEnablePlayerBarOnlyOnPause { return IS_ENABLED(ShowShortsSeekbar) ? NO : %orig; }
-%end
-
-%hook YTReelPlayerViewControllerSub
 - (BOOL)shouldAlwaysEnablePlayerBar { return IS_ENABLED(ShowShortsSeekbar) ? YES : %orig; }
 - (BOOL)shouldEnablePlayerBarOnlyOnPause { return IS_ENABLED(ShowShortsSeekbar) ? NO : %orig; }
 %end
@@ -34,34 +27,68 @@ UIViewController *YouModAppViewController() {
 static BOOL isShortsOnlyOn = YES;
 static BOOL isFullscreenEnabled = NO;
 
+static const void *kYMShortsButtonsCountKey = &kYMShortsButtonsCountKey;
+
+static BOOL ymAnyShortsOverlayButtonRemoved(void) {
+    return IS_ENABLED(RemoveShortsLikeButton)
+        || IS_ENABLED(RemoveShortsCommentButton)
+        || IS_ENABLED(RemoveShortsShareButton)
+        || IS_ENABLED(RemoveShortsRemixButton)
+        || IS_ENABLED(RemoveShortsSoundMetadataButton)
+        || IS_ENABLED(RemoveShortsSaveButton)
+        || IS_ENABLED(RemoveShortsAskButton);
+}
+
 static void YouModRemoveShortsOverlayButton(_ASDisplayView *dpView) {
-    NSDictionary *buttonsList = @{
-        @"id.reel_like_button": @(IS_ENABLED(RemoveShortsLikeButton)),
-        @"id.reel_like_toggled_button": @(IS_ENABLED(RemoveShortsLikeButton)),
-        @"id.reel_comment_button": @(IS_ENABLED(RemoveShortsCommentButton)),
-        @"id.reel_share_button": @(IS_ENABLED(RemoveShortsShareButton)),
-        @"id.reel_remix_button" : @(IS_ENABLED(RemoveShortsRemixButton)),
-        @"id.reel_pivot_button": @(IS_ENABLED(RemoveShortsSoundMetadataButton)),
-        @"reel_save_button.eml" : @(IS_ENABLED(RemoveShortsSaveButton)),
-        @"id.reel_ask_button" : @(IS_ENABLED(RemoveShortsAskButton))
-    };
-    BOOL removeSave = IS_ENABLED(RemoveShortsSaveButton);
+    if (!dpView) return;
     ASDisplayNode *node = dpView.keepalive_node;
-    for (NSString *button in buttonsList) {
-        if ([buttonsList[button] boolValue]) {
-            for (ASDisplayNode *child in node.yogaChildren.copy) {
-                if ([child.accessibilityIdentifier isEqualToString:button] || [child.description containsString:button]) {
-                    [node removeYogaChild:child];
-                } else if (removeSave && [button isEqualToString:@"reel_save_button.eml"]) {
-                    ELMNodeController *nc = [child respondsToSelector:@selector(nodeController)] ? [child nodeController] : nil;
-                    ELMComponent *ow1 = [nc respondsToSelector:@selector(owningComponent)] ? [nc owningComponent] : nil;
-                    ELMComponent *ow2 = [ow1 respondsToSelector:@selector(owningComponent)] ? [ow1 owningComponent] : nil;
-                    NSString *uri = YMComponentTemplate(ow2);
-                    if (uri.length > 0 && [uri containsString:button]) [node removeYogaChild:child];
-                }
+    NSArray<ASDisplayNode *> *children = node.yogaChildren;
+    NSUInteger count = children.count;
+    NSNumber *checked = objc_getAssociatedObject(dpView, kYMShortsButtonsCountKey);
+    if (checked && checked.unsignedIntegerValue == count) return;
+
+    const BOOL rmLike = IS_ENABLED(RemoveShortsLikeButton);
+    const BOOL rmComment = IS_ENABLED(RemoveShortsCommentButton);
+    const BOOL rmShare = IS_ENABLED(RemoveShortsShareButton);
+    const BOOL rmRemix = IS_ENABLED(RemoveShortsRemixButton);
+    const BOOL rmSound = IS_ENABLED(RemoveShortsSoundMetadataButton);
+    const BOOL rmSave = IS_ENABLED(RemoveShortsSaveButton);
+    const BOOL rmAsk = IS_ENABLED(RemoveShortsAskButton);
+
+    for (ASDisplayNode *child in [children copy]) {
+        NSString *aid = child.accessibilityIdentifier;
+        BOOL remove = NO;
+        if (aid.length > 0) {
+            if (rmLike && ([aid isEqualToString:@"id.reel_like_button"] || [aid isEqualToString:@"id.reel_like_toggled_button"])) remove = YES;
+            else if (rmComment && [aid isEqualToString:@"id.reel_comment_button"]) remove = YES;
+            else if (rmShare && [aid isEqualToString:@"id.reel_share_button"]) remove = YES;
+            else if (rmRemix && [aid isEqualToString:@"id.reel_remix_button"]) remove = YES;
+            else if (rmSound && [aid isEqualToString:@"id.reel_pivot_button"]) remove = YES;
+            else if (rmAsk && [aid isEqualToString:@"id.reel_ask_button"]) remove = YES;
+            else if (rmSave && [aid isEqualToString:@"reel_save_button.eml"]) remove = YES;
+        }
+        if (!remove && rmSave) {
+            ELMNodeController *nc = [child respondsToSelector:@selector(nodeController)] ? [child nodeController] : nil;
+            ELMComponent *ow1 = [nc respondsToSelector:@selector(owningComponent)] ? [nc owningComponent] : nil;
+            ELMComponent *ow2 = [ow1 respondsToSelector:@selector(owningComponent)] ? [ow1 owningComponent] : nil;
+            NSString *uri = YMComponentTemplate(ow2);
+            if (uri.length > 0 && [uri containsString:@"reel_save_button.eml"]) remove = YES;
+        }
+        if (!remove) {
+            NSString *desc = child.description;
+            if ((rmLike && ([desc containsString:@"id.reel_like_button"] || [desc containsString:@"id.reel_like_toggled_button"]))
+                || (rmComment && [desc containsString:@"id.reel_comment_button"])
+                || (rmShare && [desc containsString:@"id.reel_share_button"])
+                || (rmRemix && [desc containsString:@"id.reel_remix_button"])
+                || (rmSound && [desc containsString:@"id.reel_pivot_button"])
+                || (rmAsk && [desc containsString:@"id.reel_ask_button"])
+                || (rmSave && [desc containsString:@"reel_save_button.eml"])) {
+                remove = YES;
             }
         }
+        if (remove) [node removeYogaChild:child];
     }
+    objc_setAssociatedObject(dpView, kYMShortsButtonsCountKey, @(node.yogaChildren.count), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 %hook YTReelPlayerViewController
@@ -73,14 +100,6 @@ static void YouModRemoveShortsOverlayButton(_ASDisplayView *dpView) {
     YTPlayerViewController *main = self.player;
     if (INTFORVAL(CaptionTrack) != 0) [main performSelector:@selector(YouModAutoCaptions) withObject:nil afterDelay:0.5];
     if (INTFORVAL(ShortsAutoSpeedIndex) != 0) [main performSelector:@selector(YouModSetAutoSpeed) withObject:nil afterDelay:0.5];
-}
-// End of a Short: advance or pause instead of looping. maybeLoopPlayback is 20.x;
-// 21.x renamed it handleLoopBehavior.
-- (void)maybeLoopPlayback {
-    NSInteger action = INTFORVAL(ShortsActionIndex);
-    if (action == 1) [self reelContentViewRequestsAdvanceToNextVideo:nil];
-    else if (action == 2) [self reelContentViewRequestsPlayPauseToggle:nil];
-    else %orig;
 }
 - (void)handleLoopBehavior {
     NSInteger action = INTFORVAL(ShortsActionIndex);
@@ -118,18 +137,15 @@ static void YouModRemoveShortsOverlayButton(_ASDisplayView *dpView) {
     if (IS_ENABLED(HideShortsTopbar)) self.hidden = YES;
 }
 - (void)setHidden:(BOOL)arg { %orig(IS_ENABLED(HideShortsTopbar) ? YES : arg); }
-%end
-
-%hook YTPausedStateCarouselView
-- (void)didMoveToWindow {
-    %orig;
-    if (IS_ENABLED(HideShortsSubbar)) self.hidden = YES;
-}
+- (void)setAlpha:(CGFloat)arg { %orig(IS_ENABLED(HideShortsTopbar) ? 0.0 : arg); }
 %end
 
 %hook YTReelAccessoryView
 - (void)setAccessoryViewElementRenderer:(YTIElementRenderer *)renderer hdrUIBoostRatio:(float)ratio {
-    if (IS_ENABLED(HideShortsSubbar) && renderer && [renderer.description containsString:@"shorts_paused_state.eml"]) return;
+    if (IS_ENABLED(HideShortsSubbar) && renderer) {
+        NSData *data = [renderer data];
+        if (data.length >= 23 && memmem(data.bytes, data.length, "shorts_paused_state.eml", 23) != NULL) return;
+    }
     %orig;
 }
 %end
@@ -264,7 +280,7 @@ void YouModFilterShortsDisplayView(_ASDisplayView *view, NSString *iden, UIViewC
 %hook YTReelWatchPlaybackOverlayView
 - (void)layoutActionBar {
     %orig;
-    if (!IS_ENABLED(RemoveShortsLikeButton) && !IS_ENABLED(RemoveShortsCommentButton) && !IS_ENABLED(RemoveShortsShareButton) && !IS_ENABLED(RemoveShortsRemixButton) && !IS_ENABLED(RemoveShortsSoundMetadataButton) && !IS_ENABLED(RemoveShortsSaveButton)) return;
+    if (!ymAnyShortsOverlayButtonRemoved()) return;
     _ASDisplayView *view = nil;
     @try {
         view = [self valueForKey:@"_playerOverlayView"];
@@ -288,7 +304,7 @@ void YouModFilterShortsDisplayView(_ASDisplayView *view, NSString *iden, UIViewC
 %hook YTShortsContentPresenterView
 - (void)layoutSubviews {
     %orig;
-    if (!IS_ENABLED(RemoveShortsLikeButton) && !IS_ENABLED(RemoveShortsCommentButton) && !IS_ENABLED(RemoveShortsShareButton) && !IS_ENABLED(RemoveShortsRemixButton) && !IS_ENABLED(RemoveShortsSoundMetadataButton) && !IS_ENABLED(RemoveShortsSaveButton)) return;
+    if (!ymAnyShortsOverlayButtonRemoved()) return;
     _ASDisplayView *view = [self valueForKey:@"_overlayView"];
     _ASDisplayView *check = view;
     while (view.subviews.count == 1) view = view.subviews[0];
@@ -391,10 +407,6 @@ void YouModFilterShortsDisplayView(_ASDisplayView *view, NSString *iden, UIViewC
     [YouModAppViewController() performSelector:@selector(showPivotBar)];
     [UIView animateWithDuration:0.3 animations:^{ self.overlayView.alpha = 1; }];
 }
-%end
-
-%hook YTAppViewController
-- (void)showPivotBar { if (!(isShortsOnlyOn && IS_ENABLED(ShortsOnly))) %orig; }
 %end
 
 %hook YTAppViewControllerImpl

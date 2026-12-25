@@ -51,14 +51,9 @@ typedef NS_ENUM(NSInteger, YMDownloadSheetSection) {
 - (void)presentFrom:(UIViewController *)presenter {
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:self];
     nav.navigationBarHidden = YES;
-    // Runtime OS check instead of @available: the Linux theos toolchain can't link the compiler-rt builtins.
-    if ([NSProcessInfo processInfo].operatingSystemVersion.majorVersion >= 15) {
-        nav.sheetPresentationController.detents = @[[UISheetPresentationControllerDetent largeDetent]];
-        nav.sheetPresentationController.prefersGrabberVisible = YES;
-        nav.sheetPresentationController.preferredCornerRadius = 16.0;
-    } else {
-        nav.modalPresentationStyle = UIModalPresentationFormSheet;
-    }
+    nav.sheetPresentationController.detents = @[[UISheetPresentationControllerDetent largeDetent]];
+    nav.sheetPresentationController.prefersGrabberVisible = YES;
+    nav.sheetPresentationController.preferredCornerRadius = 16.0;
     [presenter presentViewController:nav animated:YES completion:nil];
 }
 

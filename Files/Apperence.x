@@ -1,10 +1,55 @@
 #import "Headers.h"
 
 UIColor *YMOLEDDynamicColor(UIView *view, UIColor *lightColor) {
+    (void)view;
+    if (!lightColor || lightColor == [UIColor clearColor]) {
+        static UIColor *blackOrClear = nil;
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            blackOrClear = [UIColor colorWithDynamicProvider:^UIColor * _Nonnull(UITraitCollection * _Nonnull traitCollection) {
+                return traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor blackColor] : [UIColor clearColor];
+            }];
+        });
+        return blackOrClear;
+    }
+    if (lightColor == [UIColor whiteColor]) {
+        static UIColor *blackOrWhite = nil;
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            blackOrWhite = [UIColor colorWithDynamicProvider:^UIColor * _Nonnull(UITraitCollection * _Nonnull traitCollection) {
+                return traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor blackColor] : [UIColor whiteColor];
+            }];
+        });
+        return blackOrWhite;
+    }
     return [UIColor colorWithDynamicProvider:^UIColor * _Nonnull(UITraitCollection * _Nonnull traitCollection) {
-        return [YMHelpers isDarkMode:view] ? [UIColor blackColor] : lightColor;
+        return traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor blackColor] : lightColor;
     }];
 }
+
+// Subtle channel-harmonized cyan-teal link accent (WCAG AA 5.03:1 Light / AAA 11.94:1 Dark OLED)
+static UIColor *YMChannelLinkAccentColor(BOOL darkMode) {
+    static UIColor *lightLink = nil;
+    static UIColor *darkLink = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        lightLink = [UIColor colorWithRed:10.0 / 255.0 green:120.0 / 255.0 blue:155.0 / 255.0 alpha:1.0];
+        darkLink = [UIColor colorWithRed:82.0 / 255.0 green:212.0 / 255.0 blue:232.0 / 255.0 alpha:1.0];
+    });
+    return darkMode ? darkLink : lightLink;
+}
+
+%hook YTCommonColorPalette
+- (UIColor *)baseBackground { return (self.pageStyle == 1 && IS_ENABLED(OLEDTheme)) ? [UIColor blackColor] : %orig; }
+- (UIColor *)brandBackgroundSolid { return (self.pageStyle == 1 && IS_ENABLED(OLEDTheme)) ? [UIColor blackColor] : %orig; }
+- (UIColor *)brandBackgroundPrimary { return (self.pageStyle == 1 && IS_ENABLED(OLEDTheme)) ? [UIColor blackColor] : %orig; }
+- (UIColor *)brandBackgroundSecondary { return (self.pageStyle == 1 && IS_ENABLED(OLEDTheme)) ? [UIColor blackColor] : %orig; }
+- (UIColor *)raisedBackground { return (self.pageStyle == 1 && IS_ENABLED(OLEDTheme)) ? [UIColor blackColor] : %orig; }
+- (UIColor *)staticBrandBlack { return (self.pageStyle == 1 && IS_ENABLED(OLEDTheme)) ? [UIColor blackColor] : %orig; }
+- (UIColor *)generalBackgroundA { return (self.pageStyle == 1 && IS_ENABLED(OLEDTheme)) ? [UIColor blackColor] : %orig; }
+- (UIColor *)brandLinkText { return YMChannelLinkAccentColor(self.pageStyle == 1); }
+- (UIColor *)themedBlue { return YMChannelLinkAccentColor(self.pageStyle == 1); }
+%end
 
 %group OLEDTheme
 %hook YTColor
@@ -13,16 +58,6 @@ UIColor *YMOLEDDynamicColor(UIView *view, UIColor *lightColor) {
 + (UIColor *)black2 { return [UIColor blackColor]; }
 + (UIColor *)black3 { return [UIColor blackColor]; }
 + (UIColor *)black4 { return [UIColor blackColor]; }
-%end
-
-%hook YTCommonColorPalette
-- (UIColor *)baseBackground { return self.pageStyle == 1 ? [UIColor blackColor] : %orig; }
-- (UIColor *)brandBackgroundSolid { return self.pageStyle == 1 ? [UIColor blackColor] : %orig; }
-- (UIColor *)brandBackgroundPrimary { return self.pageStyle == 1 ? [UIColor blackColor] : %orig; }
-- (UIColor *)brandBackgroundSecondary { return self.pageStyle == 1 ? [UIColor blackColor] : %orig; }
-- (UIColor *)raisedBackground { return self.pageStyle == 1 ? [UIColor blackColor] : %orig; }
-- (UIColor *)staticBrandBlack { return self.pageStyle == 1 ? [UIColor blackColor] : %orig; }
-- (UIColor *)generalBackgroundA { return self.pageStyle == 1 ? [UIColor blackColor] : %orig; }
 %end
 
 %hook YTInnerTubeCollectionViewController
@@ -253,6 +288,7 @@ void YouModApplyOLEDCollectionView(ASCollectionView *view, NSString *iden) {
 %end
 
 %ctor {
+    %init;
     if (IS_ENABLED(OLEDTheme)) %init(OLEDTheme);
     if (IS_ENABLED(OLEDKeyboard)) %init(OLEDKeyboard);
 }

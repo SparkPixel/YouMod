@@ -18,9 +18,6 @@
 %end
 
 %hook YTColdConfig
-// Try to disable Shorts PiP
-- (BOOL)shortsPlayerGlobalConfigEnableReelsPictureInPicture { return IS_ENABLED(DisablesShortsPiP) ? NO : %orig; }
-- (BOOL)shortsPlayerGlobalConfigEnableReelsPictureInPictureIos { return IS_ENABLED(DisablesShortsPiP) ? NO : %orig; }
 // Startup animation: modes 1/3 force it on, mode 2 off; default honors YouTube.
 - (BOOL)mainAppCoreClientIosEnableStartupAnimation {
     NSInteger mode = INTFORVAL(StartupAnimation);
@@ -28,8 +25,6 @@
     else if (mode == 2) return NO;
     return %orig;
 }
-// Fixes slow miniplayer
-- (BOOL)enableIosFloatingMiniplayerDoubleTapToResize { return IS_ENABLED(FixesSlowMiniPlayer) ? NO : %orig; }
 // Use old miniplayer
 - (BOOL)enableIosFloatingMiniplayer { return IS_ENABLED(DisablesNewMiniPlayer) ? NO : %orig; }
 // Fixes the old dialog (the rectangular style) layout incorrectly
@@ -66,11 +61,6 @@
 %end
 
 // Disable Hints
-%hook YTSettings
-- (BOOL)areHintsDisabled { return IS_ENABLED(DisableHints) ? YES : %orig; }
-- (void)setHintsDisabled:(BOOL)arg { %orig(IS_ENABLED(DisableHints) ? YES : arg); }
-%end
-
 %hook YTSettingsImpl
 - (BOOL)areHintsDisabled { return IS_ENABLED(DisableHints) ? YES : %orig; }
 - (void)setHintsDisabled:(BOOL)arg { %orig(IS_ENABLED(DisableHints) ? YES : arg); }
@@ -79,11 +69,6 @@
 %hook YTUserDefaults
 - (BOOL)areHintsDisabled { return IS_ENABLED(DisableHints) ? YES : %orig; }
 - (void)setHintsDisabled:(BOOL)arg { %orig(IS_ENABLED(DisableHints) ? YES : arg); }
-%end
-
-%hook YTYouThereController
-- (BOOL)shouldShowYouTherePrompt { return IS_ENABLED(HideAreYouThereDialog) ? NO : %orig; }
-- (void)showYouTherePrompt { if (!IS_ENABLED(HideAreYouThereDialog)) %orig; }
 %end
 
 %hook YTYouThereControllerImpl
@@ -99,15 +84,6 @@
 %end
 
 // Remove "Play next in queue" from the menu @PoomSmart (https://github.com/qnblackcat/uYouPlus/issues/1138#issuecomment-1606415080)
-%hook YTMenuItemVisibilityHandler
-- (BOOL)shouldShowServiceItemRenderer:(YTIMenuConditionalServiceItemRenderer *)renderer {
-    int iconnum = renderer.icon.iconType;
-    if (iconnum == 251 && IS_ENABLED(RemovePlayInNextQueueOption)) return NO;
-    else if (iconnum == 895 && IS_ENABLED(RemoveAddToLastQueueOption)) return NO;
-    return %orig;
-}
-%end
-
 %hook YTMenuItemVisibilityHandlerImpl
 - (BOOL)shouldShowServiceItemRenderer:(YTIMenuConditionalServiceItemRenderer *)renderer {
     int iconnum = renderer.icon.iconType;
@@ -204,10 +180,6 @@
     return %orig;
 }
 %end
-%end
-
-%hook UIKeyboardImpl
-+ (BOOL)isFloating { return IS_ENABLED(FloatingKeyboard) && [YMHelpers isPad] ? YES : %orig; }
 %end
 
 %hook YTEngagementPanelHeaderView

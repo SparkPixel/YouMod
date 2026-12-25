@@ -315,10 +315,15 @@ NSUInteger YMDownloadQueueCount(void) {
 
 static NSString *YMVideoIDFromText(NSString *text) {
     text = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    NSRegularExpression *url = [NSRegularExpression regularExpressionWithPattern:@"(?:[?&]v=|youtu\\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11})" options:0 error:nil];
+    static NSRegularExpression *url = nil;
+    static NSRegularExpression *bare = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        url = [NSRegularExpression regularExpressionWithPattern:@"(?:[?&]v=|youtu\\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11})" options:0 error:nil];
+        bare = [NSRegularExpression regularExpressionWithPattern:@"^[A-Za-z0-9_-]{11}$" options:0 error:nil];
+    });
     NSTextCheckingResult *m = [url firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
     if (m) return [text substringWithRange:[m rangeAtIndex:1]];
-    NSRegularExpression *bare = [NSRegularExpression regularExpressionWithPattern:@"^[A-Za-z0-9_-]{11}$" options:0 error:nil];
     return [bare firstMatchInString:text options:0 range:NSMakeRange(0, text.length)] ? text : nil;
 }
 

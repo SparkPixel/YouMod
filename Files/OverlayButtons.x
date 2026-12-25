@@ -483,14 +483,6 @@ static BOOL isRelatedVideosExpanded = NO;
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(updateSleepButtonIcon:) name:YouModUpdateSleepTimerButton object:nil];
     return self;
 }
-- (id)initWithDelegate:(id)delegate autoplaySwitchEnabled:(BOOL)autoplaySwitchEnabled {
-    self = %orig;
-    [self updateSpeedButton:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(updateSpeedButton:) name:YouModUpdateSpeedLabel object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(updateQualityButton:) name:YouModUpdateQualityLabel object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(updateSleepButtonIcon:) name:YouModUpdateSleepTimerButton object:nil];
-    return self;
-}
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self name:YouModUpdateSpeedLabel object:nil];
     [[NSNotificationCenter defaultCenter] removeObserver:self name:YouModUpdateQualityLabel object:nil];
@@ -655,14 +647,6 @@ static BOOL isRelatedVideosExpanded = NO;
 - (void)hideScrubber {
     %orig;
     [YMOverlayHelpers setBottomOverlayButtonsAlpha:self alpha:0];
-}
-- (void)setPeekableViewVisible:(BOOL)visible fullscreenButtonVisibleShouldMatchPeekableView:(BOOL)match {
-    %orig;
-    [YMOverlayHelpers setBottomOverlayButtonsAlpha:self alpha:visible];
-}
-- (void)peekWithShowScrubber:(BOOL)scrubber setControlsAbovePlayerBarVisible:(BOOL)visible {
-    %orig;
-    [YMOverlayHelpers setBottomOverlayButtonsAlpha:self alpha:visible];
 }
 %new
 - (void)ymOverlayButtonTapped:(YTQTMButton *)sender {

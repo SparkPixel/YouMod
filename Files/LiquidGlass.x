@@ -4,6 +4,43 @@
 extern UIColor *YMOLEDDynamicColor(UIView *view, UIColor *lightColor);
 
 static const void *kYMLiquidGlassBackdropKey = &kYMLiquidGlassBackdropKey;
+static const void *kYMLiquidGlassAppliedKey = &kYMLiquidGlassAppliedKey;
+static const void *kYMChipGlassEnabledKey = &kYMChipGlassEnabledKey;
+
+@interface YTHomeTabPillView (YouModGlass)
+@property (nonatomic, strong) UIColor *baseColor;
+@property (nonatomic, readonly, strong) UIView *lightContainerView;
+@property (nonatomic, readonly, strong) CALayer *rimLayer;
+@property (nonatomic, assign) BOOL isReflectedLightEnabled;
+- (void)setReflectedLightEnabled:(BOOL)enabled darkAppearance:(BOOL)darkAppearance;
+- (void)setNeedsReflectedLightUpdate;
+@end
+
+static void YMCleanHomeTabPillLayers(YTHomeTabPillView *pill) {
+    if ([pill respondsToSelector:@selector(lightContainerView)]) {
+        UIView *lightView = [pill lightContainerView];
+        if (lightView && (!lightView.hidden || lightView.alpha > 0.0)) {
+            lightView.hidden = YES;
+            lightView.alpha = 0.0;
+        }
+    }
+    if ([pill respondsToSelector:@selector(rimLayer)]) {
+        CALayer *rim = [pill rimLayer];
+        if (rim && (!rim.hidden || rim.opacity > 0.0f)) {
+            rim.hidden = YES;
+            rim.opacity = 0.0f;
+        }
+    }
+}
+
+static inline void YMSyncCapsuleCornerRadius(UIView *view) {
+    CGFloat h = CGRectGetHeight(view.bounds);
+    if (h > 0.0) {
+        CGFloat radius = h / 2.0;
+        if (view.layer.cornerRadius != radius) view.layer.cornerRadius = radius;
+        if (view.layer.cornerCurve != kCACornerCurveContinuous) view.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+}
 
 // sdk check for older yt versions: below 26 there is no Liquid Glass, so
 // the same hooks fall back to a flat gray fill instead.
@@ -109,24 +146,34 @@ void YouModApplyLiquidGlassToView(UIView *view, BOOL wantsBackground) {
     if (!view) return;
     BOOL glassHost = YMHostBundleSupportsLiquidGlass();
     if (glassHost) {
-        view.layer.cornerRadius = CGRectGetHeight(view.bounds) / 2.0;
+        YMSyncCapsuleCornerRadius(view);
     } else if (view.layer.cornerRadius == 0) {
         // Pre-Liquid-Glass host: round the flat gray fill like YouTube's search
         // bar instead of a capsule. Views that pin their own radius (the library
         // type pills, panels) keep it.
         view.layer.cornerRadius = YMGlassFallbackCornerRadius;
     }
+    NSNumber *desiredMode = wantsBackground ? @2 : @1;
+    NSNumber *appliedMode = objc_getAssociatedObject(view, kYMLiquidGlassAppliedKey);
+    if ([appliedMode isEqualToNumber:desiredMode]) return;
+
     if ([view isKindOfClass:%c(YTChipCloudChipView)]) [view setValue:nil forKey:@"_touchFeedbackView"];
     else if ([view isKindOfClass:%c(YTLightweightQTMButton)]) {
         ((YTLightweightQTMButton *)view).touchFeedbackView = nil;
         ((YTLightweightQTMButton *)view).inkView = nil;
     }
     if (glassHost) {
-        if (wantsBackground && [view respondsToSelector:@selector(tuui_applyFlexibleClearGlassWithShadowBackground)]) [view tuui_applyFlexibleClearGlassWithShadowBackground];
-        else if (!wantsBackground && [view respondsToSelector:@selector(tuui_applyFlexibleSmallGlassBackground)]) [view tuui_applyFlexibleSmallGlassBackground];
+        if (wantsBackground && [view respondsToSelector:@selector(tuui_applyFlexibleClearGlassWithShadowBackground)]) {
+            [view tuui_applyFlexibleClearGlassWithShadowBackground];
+            objc_setAssociatedObject(view, kYMLiquidGlassAppliedKey, desiredMode, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        } else if (!wantsBackground && [view respondsToSelector:@selector(tuui_applyFlexibleSmallGlassBackground)]) {
+            [view tuui_applyFlexibleSmallGlassBackground];
+            objc_setAssociatedObject(view, kYMLiquidGlassAppliedKey, desiredMode, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
     } else if (wantsBackground) {
         // Pre-Liquid-Glass host: YTFrostedGlassView backdrop instead of tuui_* glass.
         YMEnsureGlassBackdrop(view);
+        objc_setAssociatedObject(view, kYMLiquidGlassAppliedKey, desiredMode, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
 
@@ -135,8 +182,18 @@ void YouModApplyLiquidGlassToView(UIView *view, BOOL wantsBackground) {
 - (void)didMoveToWindow {
     %orig;
     if (!self.window) return;
-    if (self.renderer && [self.renderer.description containsString:@"STYLE_FULL_SCREEN_RELATED"]) return;
+    if (self.renderer && [self.renderer.description containsString:@"STYLE_FULL_SCREEN_RELATED"]) {
+        objc_setAssociatedObject(self, kYMChipGlassEnabledKey, @NO, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    objc_setAssociatedObject(self, kYMChipGlassEnabledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     YouModApplyLiquidGlassToView(self, YES);
+}
+- (void)layoutSubviews {
+    %orig;
+    if ([objc_getAssociatedObject(self, kYMChipGlassEnabledKey) boolValue]) {
+        YMSyncCapsuleCornerRadius(self);
+    }
 }
 %end
 
@@ -162,8 +219,31 @@ void YouModApplyLiquidGlassToView(UIView *view, BOOL wantsBackground) {
 
 %hook YTHomeTabPillView
 - (void)setBackgroundColor:(UIColor *)color {
-    YouModApplyLiquidGlassToView(self, NO);
     %orig([UIColor clearColor]);
+}
+- (void)setBaseColor:(UIColor *)color {
+    %orig([UIColor clearColor]);
+}
+- (void)setIsReflectedLightEnabled:(BOOL)enabled {
+    %orig(NO);
+}
+- (void)setReflectedLightEnabled:(BOOL)enabled darkAppearance:(BOOL)darkAppearance {
+    %orig(NO, darkAppearance);
+}
+- (void)setNeedsReflectedLightUpdate {
+    YMCleanHomeTabPillLayers(self);
+}
+- (void)didMoveToWindow {
+    %orig;
+    if (!self.window) return;
+    YMCleanHomeTabPillLayers(self);
+    YouModApplyLiquidGlassToView(self, YES);
+}
+- (void)layoutSubviews {
+    %orig;
+    YMCleanHomeTabPillLayers(self);
+    YMSyncCapsuleCornerRadius(self);
+    if (self.window) YouModApplyLiquidGlassToView(self, YES);
 }
 %end
 
@@ -180,12 +260,12 @@ void YouModApplyLiquidGlassToView(UIView *view, BOOL wantsBackground) {
 
 %hook YTSearchBarView
 - (void)setBackgroundColor:(UIColor *)color {
-    YouModApplyLiquidGlassToView(self, YES);
     %orig([UIColor clearColor]);
+    YouModApplyLiquidGlassToView(self, YES);
 }
 - (void)layoutSubviews {
     %orig;
-    self.layer.cornerRadius = self.bounds.size.height / 2.0;
+    YMSyncCapsuleCornerRadius(self);
 }
 %end
 

@@ -230,7 +230,11 @@ static BOOL YMPQDecodeParams(NSString *params, int *op, NSString **videoID) {
     if (!YMPQEachField(inner, ^(uint64_t f, int w, uint64_t v, NSData *bytes) { if (f == 1 && w == 0) opValue = v; })) return NO;
     NSData *idData = YMPQField(YMPQField(YMPQField(inner, 2) ?: [NSData data], 1) ?: [NSData data], 1);
     NSString *vid = idData ? [[NSString alloc] initWithData:idData encoding:NSUTF8StringEncoding] : nil;
-    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"^[A-Za-z0-9_-]{11}$" options:0 error:nil];
+    static NSRegularExpression *re = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        re = [NSRegularExpression regularExpressionWithPattern:@"^[A-Za-z0-9_-]{11}$" options:0 error:nil];
+    });
     if ((opValue != 2 && opValue != 3) || !vid || ![re firstMatchInString:vid options:0 range:NSMakeRange(0, vid.length)]) return NO;
     *op = (int)opValue; *videoID = vid;
     return YES;

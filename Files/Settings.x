@@ -569,9 +569,9 @@ static NSArray<YMSettingsItem *> *YMPreferencesItems(void) {
 
 %ctor {
     [[NSUserDefaults standardUserDefaults] registerDefaults:@{
-        AutoClearCache: @YES,
-        NotifyUpdates: @YES,
-        YTLogoIndex: @1,
+        AutoClearCache: @NO,
+        NotifyUpdates: @NO,
+        YTLogoIndex: @0,
         BackgroundPlayback: @YES,
         DownloadManager: @YES,
         DownloadLibraryTab: @YES,

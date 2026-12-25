@@ -341,16 +341,6 @@ NSURL *YouModThumbnailURL(YTPlayerViewController *player) {
 
 NSString *YouModGlobalAuthHeader = nil;
 
-%hook SSOAuthorization
-- (id)accessToken {
-    id token = %orig;
-    if ([token isKindOfClass:[NSString class]] && [(NSString *)token length] > 0) {
-        YouModGlobalAuthHeader = [NSString stringWithFormat:@"Bearer %@", token];
-    }
-    return token;
-}
-%end
-
 %hook SSOAuthorizationImpl
 - (id)accessToken {
     id token = %orig;
@@ -409,21 +399,14 @@ NSString *YouModGlobalAuthHeader = nil;
     vc.originalText = text;
     
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
-    
-    // Runtime version check: this toolchain can't link the @available helper.
-    if ([NSProcessInfo processInfo].operatingSystemVersion.majorVersion >= 15) {
-        UISheetPresentationController *sheet = nav.sheetPresentationController;
-        if (sheet) {
-            sheet.detents = @[ 
-                [UISheetPresentationControllerDetent mediumDetent],
-                [UISheetPresentationControllerDetent largeDetent]
-            ];
-            sheet.prefersGrabberVisible = YES;
-            sheet.preferredCornerRadius = 24.0;
-        }
-    } else {
-        // Fallback for iOS 14
-        nav.modalPresentationStyle = UIModalPresentationFormSheet;
+    UISheetPresentationController *sheet = nav.sheetPresentationController;
+    if (sheet) {
+        sheet.detents = @[ 
+            [UISheetPresentationControllerDetent mediumDetent],
+            [UISheetPresentationControllerDetent largeDetent]
+        ];
+        sheet.prefersGrabberVisible = YES;
+        sheet.preferredCornerRadius = 24.0;
     }
     [presenter presentViewController:nav animated:YES completion:nil];
 }

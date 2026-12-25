@@ -655,10 +655,6 @@ static YTLabel *YouModPlayerBarDurationLabel(YTInlinePlayerBarContainerView *pla
 - (void)showEndscreenControlsInPlayerBar:(BOOL)arg { %orig(IS_ENABLED(HideSuggestedVideo) ? NO : arg); }
 %end
 
-%hook YTSettings
-- (BOOL)isAutoplayEnabled { return IS_ENABLED(HideAutoPlayToggle) ? NO : %orig; }
-%end
-
 %hook YTSettingsImpl
 - (BOOL)isAutoplayEnabled { return IS_ENABLED(HideAutoPlayToggle) ? NO : %orig; }
 %end
@@ -781,11 +777,6 @@ static float YMSeekStartValue;
 %end
 
 // Automatically mute video if user wants to
-%hook YTInlineMutedPlaybackStateController // 19.x-20.x
-- (BOOL)inlinePlaybackUnmutedAtStart { return IS_ENABLED(AutoFeedMute) || sStartupVideoPlaying ? NO : %orig; }
-- (void)setInlinePlaybackUnmutedAtStart:(BOOL)arg { %orig(IS_ENABLED(AutoFeedMute) || sStartupVideoPlaying ? NO : arg); }
-%end
-
 %hook YTInlineMutedPlaybackStateControllerImpl // 21.x+
 - (BOOL)inlinePlaybackUnmutedAtStart { return IS_ENABLED(AutoFeedMute) || sStartupVideoPlaying ? NO : %orig; }
 - (void)setInlinePlaybackUnmutedAtStart:(BOOL)arg { %orig(IS_ENABLED(AutoFeedMute) || sStartupVideoPlaying ? NO : arg); }
@@ -859,22 +850,6 @@ static void YouModApplyAutoAudioTrack(id switchController) {
 }
 %end
 
-// 20.x and earlier (no-op on 21.x+, where the class doesn't exist).
-%hook YTAudioTrackSwitchController
-%property (nonatomic, assign) BOOL ymAutoTrackApplied;
-- (void)setActiveVideo:(id)video {
-    self.ymAutoTrackApplied = NO;
-    %orig;
-}
-- (void)singleVideo:(id)video selectableAudioFormatsDidChange:(id)formats {
-    %orig;
-    if (self.ymAutoTrackApplied) return;
-    if (INTFORVAL(AudioTrack) == 0 && !IS_ENABLED(NoDubbedAudioTrack)) return;
-    self.ymAutoTrackApplied = YES;
-    YouModApplyAutoAudioTrack(self);
-}
-%end
-
 // Auto fullscreen is one-shot per video: armed when the watch page loads a new
 // video, consumed on the first expansion retry or as soon as the player
 // actually goes fullscreen (YTWatchViewController setFullscreen: below).
@@ -926,16 +901,9 @@ static BOOL YMWatchTransitionIsFromShorts(YTWatchController *watchController) {
 }
 %end
 
-// Shorts excursion tracking (21.x+ and the 20.x twin class): closing Shorts
-// suppresses the one auto fullscreen its hand-off would otherwise trigger;
-// a real video tap ("inception") clears it so normal video opens still
-// fullscreen.
+// Shorts excursion tracking: closing Shorts suppresses the one auto fullscreen
+// its hand-off would otherwise trigger; a real video tap clears it.
 %hook YTInlineMutedPlaybackStateControllerImpl
-- (void)notifyDidDismissShortsPlayer { sYMSuppressAutoFullScreen = YES; %orig; }
-- (void)notifyWillInceptForVideoID:(id)videoID { sYMSuppressAutoFullScreen = NO; %orig; }
-%end
-
-%hook YTInlineMutedPlaybackStateController
 - (void)notifyDidDismissShortsPlayer { sYMSuppressAutoFullScreen = YES; %orig; }
 - (void)notifyWillInceptForVideoID:(id)videoID { sYMSuppressAutoFullScreen = NO; %orig; }
 %end
@@ -961,11 +929,6 @@ static BOOL YMWatchTransitionIsFromShorts(YTWatchController *watchController) {
 %end
 
 // Skip Content Warning (https://github.com/qnblackcat/uYouPlus/blob/main/uYouPlus.xm#L452-L454)
-%hook YTPlayabilityResolutionUserActionUIController
-- (void)showConfirmAlert { IS_ENABLED(HideContentWarning) ? [self confirmAlertDidPressConfirm] : %orig; }
-- (void)showElementsInterstitialOverlay { IS_ENABLED(HideContentWarning) ? [self confirmAlertDidPressConfirm] : %orig; }
-%end
-
 %hook YTPlayabilityResolutionUserActionUIControllerImpl
 - (void)showConfirmAlert { IS_ENABLED(HideContentWarning) ? [self confirmAlertDidPressConfirm] : %orig; }
 - (void)showModernDialog { IS_ENABLED(HideContentWarning) ? [self confirmAlertDidPressConfirm] : %orig; }
@@ -1018,14 +981,6 @@ static BOOL YMWatchTransitionIsFromShorts(YTWatchController *watchController) {
 @end
 
 %group Speed
-%hook YTVarispeedSwitchController
-- (id)init {
-    self = %orig;
-    [YouModPlaybackSpeed applyExtraSpeedOptions:self];
-    return self;
-}
-%end
-
 %hook YTVarispeedSwitchControllerImpl
 - (id)init {
     self = %orig;
@@ -1424,8 +1379,8 @@ static BOOL sYMHoldSpeedActive = NO;
             else if (areaSetting == 7) areaPercent = 0.45;
             else if (areaSetting == 8) areaPercent = 0.50;
 
-            int leftAction = [[NSUserDefaults standardUserDefaults] objectForKey:LeftSideGesture] ? INTFORVAL(LeftSideGesture) : 1;
-            int rightAction = [[NSUserDefaults standardUserDefaults] objectForKey:RightSideGesture] ? INTFORVAL(RightSideGesture) : 2;
+            int leftAction = (int)INTFORVAL(LeftSideGesture);
+            int rightAction = (int)INTFORVAL(RightSideGesture);
 
             if (startLocation.x > activeWidth * areaPercent && startLocation.x < activeWidth * (1.0 - areaPercent)) return NO;
             if (startLocation.x <= activeWidth * areaPercent && leftAction == 0) return NO;
@@ -1493,8 +1448,8 @@ static BOOL sYMHoldSpeedActive = NO;
             else if (areaSetting == 7) areaPercent = 0.45;
             else if (areaSetting == 8) areaPercent = 0.50;
 
-            int leftAction = [[NSUserDefaults standardUserDefaults] objectForKey:LeftSideGesture] ? INTFORVAL(LeftSideGesture) : 1;
-            int rightAction = [[NSUserDefaults standardUserDefaults] objectForKey:RightSideGesture] ? INTFORVAL(RightSideGesture) : 2;
+            int leftAction = (int)INTFORVAL(LeftSideGesture);
+            int rightAction = (int)INTFORVAL(RightSideGesture);
 
             if (startLocation.x <= activeWidth * areaPercent) {
                 controlType = leftAction; 
@@ -1511,7 +1466,7 @@ static BOOL sYMHoldSpeedActive = NO;
             else if (controlType == 3) initialSpeed = [ovcon currentPlaybackRate];
 
             if (IS_ENABLED(GestureHUD) && controlType != 0) {
-                int sizeSetting = [[NSUserDefaults standardUserDefaults] objectForKey:GestureHUDSize] ? (int)[[NSUserDefaults standardUserDefaults] integerForKey:GestureHUDSize] : 1;
+                int sizeSetting = (int)INTFORVAL(GestureHUDSize);
                 CGFloat fontSize = 14.0 + (sizeSetting * 2.0);
                 CGFloat hudWidth = 74.0 + (sizeSetting * 10.0);
                 CGFloat hudHeight = 30.0 + (sizeSetting * 4.0);
@@ -1520,7 +1475,7 @@ static BOOL sYMHoldSpeedActive = NO;
                 self.YouModGestureHUD.layer.cornerRadius = hudHeight / 2.0;
                 self.YouModGestureHUD.font = [UIFont boldSystemFontOfSize:fontSize];
 
-                int posSetting = [[NSUserDefaults standardUserDefaults] objectForKey:GestureHUDPosition] ? (int)[[NSUserDefaults standardUserDefaults] integerForKey:GestureHUDPosition] : 0;
+                int posSetting = (int)INTFORVAL(GestureHUDPosition);
                 CGFloat viewHeight = self.view.bounds.size.height;
                 CGFloat centerY = viewHeight / 6.0;
                 if (posSetting == 1) centerY = viewHeight / 2.0;
@@ -2015,6 +1970,13 @@ void YouModRemoveFullscreenActionsButtons(YTELMViewController *controller) {
 %end
 
 %ctor {
+    [[NSUserDefaults standardUserDefaults] registerDefaults:@{
+        GestureActivationArea: @1,
+        LeftSideGesture: @1,
+        RightSideGesture: @2,
+        GestureHUDSize: @1,
+        GestureHUDPosition: @0
+    }];
     %init;
     YouModConfigureRemoteSkipCommands();
     if (INTFORVAL(WifiQualityIndex) != 0 || INTFORVAL(CellQualityIndex) != 0) {

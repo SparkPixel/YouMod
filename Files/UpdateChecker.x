@@ -1,14 +1,18 @@
 #import "Headers.h"
 
-static NSString *const YouModLatestReleaseAPI = @"https://api.github.com/repos/Tonwalter888/YouMod/releases/tags/nightly";
-static NSString *const YouModLatestReleaseURL = @"https://github.com/Tonwalter888/YouMod/releases/tag/nightly";
+static NSString *const YouModLatestReleaseAPI = @"https://api.github.com/repos/SparkPixel/YouMod/releases/tags/nightly";
+static NSString *const YouModLatestReleaseURL = @"https://github.com/SparkPixel/YouMod/releases/tag/nightly";
 static const NSUInteger YouModReleaseNotesExcerptLength = 280;
 static BOOL YouModUpdateCheckInFlight = NO;
 
 static NSTextCheckingResult *YouModBuildLine(NSDictionary *release) {
     NSString *body = release[@"body"];
     if (![body isKindOfClass:[NSString class]]) return nil;
-    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"Version (\\d+\\.\\d+\\.\\d+-\\d+) - ([0-9a-f]+) - (.*)" options:0 error:nil];
+    static NSRegularExpression *re = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        re = [NSRegularExpression regularExpressionWithPattern:@"Version (\\d+\\.\\d+\\.\\d+-\\d+) - ([0-9a-f]+) - (.*)" options:0 error:nil];
+    });
     return [re firstMatchInString:body options:0 range:NSMakeRange(0, body.length)];
 }
 

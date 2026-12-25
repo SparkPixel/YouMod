@@ -473,24 +473,6 @@ BOOL sbActiveForVideo(YTPlayerViewController *player) {
 }
 %end
 
-%hook YTMainAppEngagementPanelViewController
-- (void)prepareContentViewControllerForModel:(id)model {
-    if (![YMSBMenuHelpers isOurPanelModel:model]) {
-        %orig;
-        return;
-    }
-    UIViewController *old = [self valueForKey:@"_contentViewController"];
-    [old willMoveToParentViewController:nil];
-    [old.view removeFromSuperview];
-    [old removeFromParentViewController];
-
-    [self setValue:sbEngagementPanelNav forKey:@"_contentViewController"];
-    [self addChildViewController:sbEngagementPanelNav];
-    [self.view performSelector:@selector(setContentView:) withObject:sbEngagementPanelNav.view];
-    [sbEngagementPanelNav didMoveToParentViewController:self];
-}
-%end
-
 #pragma mark - YMSBCardViewController (form sheet)
 
 @implementation YMSBCardViewController {

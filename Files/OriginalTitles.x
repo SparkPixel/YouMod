@@ -379,6 +379,8 @@ static volatile BOOL sYMOriginalTitlesEnabled = NO;
 %end
 
 %ctor {
+    sYMOriginalTitlesEnabled = IS_ENABLED(NoTranslatedTitles);
+    if (!sYMOriginalTitlesEnabled) return;
     ymQueue = dispatch_queue_create("youmod.originaltitles", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
     ymTranslations = [NSMutableDictionary dictionary];
     ymAmbiguous = [NSMutableSet set];
@@ -386,7 +388,6 @@ static volatile BOOL sYMOriginalTitlesEnabled = NO;
     ymOriginals = [NSMutableDictionary dictionary];
     ymRequested = [NSMutableSet set];
     ymNodes = [NSMapTable weakToStrongObjectsMapTable];
-    sYMOriginalTitlesEnabled = IS_ENABLED(NoTranslatedTitles);
     [[NSNotificationCenter defaultCenter] addObserverForName:NSUserDefaultsDidChangeNotification
                                                       object:nil
                                                        queue:nil

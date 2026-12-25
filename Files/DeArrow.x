@@ -221,7 +221,9 @@ static const void *kYMDeArrowNodeVideoID = &kYMDeArrowNodeVideoID;
 %end
 
 %ctor {
+    if (!IS_ENABLED(DeArrowEnabled)) return;
     ymDeArrowCache = [NSMutableDictionary dictionary];
     // No countLimit: NSCache still evicts automatically under memory pressure.
     ymDeArrowImages = [NSCache new];
+    %init;
 }

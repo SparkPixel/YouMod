@@ -90,22 +90,11 @@ static void YMActivatePiP(YTPlayerViewController *player) {
     return NO;
 }
 
-- (BOOL)iosPlayerClientSharedConfigOffsetPipControllerTimeRangeWithSbdlCurrentTime {
-    return NO;
-}
-
 %end
 
 // With "PiP button only" on (the default), PiP starts from the overlay button
-// only: never by dismissing the app. YouTube passes an argument to
-// appWillResignActive: on older builds and none on newer ones, so both selectors
-// are hooked.
+// only: never by dismissing the app.
 %hook YTPlayerPIPController
-
-- (void)appWillResignActive:(id)arg {
-    if (IS_ENABLED(PiPButtonOnly) && !YMFromUser) return;
-    %orig;
-}
 
 - (void)appWillResignActive {
     if (IS_ENABLED(PiPButtonOnly) && !YMFromUser) return;
@@ -119,13 +108,6 @@ static void YMActivatePiP(YTPlayerViewController *player) {
 
 // Live videos: suppress YouTube's own live check while it decides PiP eligibility.
 - (BOOL)canEnablePictureInPicture {
-    YMSingleVideoLiveOverride = YES;
-    BOOL value = %orig;
-    YMSingleVideoLiveOverride = NO;
-    return value;
-}
-
-- (BOOL)canInvokePictureInPicture {
     YMSingleVideoLiveOverride = YES;
     BOOL value = %orig;
     YMSingleVideoLiveOverride = NO;
@@ -157,33 +139,6 @@ static void YMActivatePiP(YTPlayerViewController *player) {
 }
 
 // Newer delegate signatures forward to YouTube's own playback helpers.
-%new(B@:@)
-- (BOOL)pictureInPictureControllerPlaybackPaused:(AVPictureInPictureController *)pictureInPictureController {
-    return [self pictureInPictureControllerIsPlaybackPaused:pictureInPictureController];
-}
-
-%new(v@:@)
-- (void)pictureInPictureControllerStartPlayback:(AVPictureInPictureController *)pictureInPictureController {
-    [self pictureInPictureControllerStartPlayback];
-}
-
-%new(v@:@)
-- (void)pictureInPictureControllerStopPlayback:(AVPictureInPictureController *)pictureInPictureController {
-    [self pictureInPictureControllerStopPlayback];
-}
-
-%end
-
-%hook MLPIPController
-
-- (void)activatePiPController {
-    %orig;
-    BOOL buttonOnly = IS_ENABLED(PiPButtonOnly);
-    AVPictureInPictureController *avpip = [self valueForKey:@"_pictureInPictureController"];
-    if (buttonOnly) avpip.canStartPictureInPictureAutomaticallyFromInline = NO;
-    avpip.canStartAutomaticallyWhenEnteringBackground = !buttonOnly;
-}
-
 %new(B@:@)
 - (BOOL)pictureInPictureControllerPlaybackPaused:(AVPictureInPictureController *)pictureInPictureController {
     return [self pictureInPictureControllerIsPlaybackPaused:pictureInPictureController];

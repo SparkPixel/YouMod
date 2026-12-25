@@ -5,17 +5,72 @@
 // helpers below harvest both kinds back into plain item sections.
 #import "Headers.h"
 
-extern NSMutableArray <YTIItemSectionRenderer *> *filteredArrayForFeed(NSArray <YTIItemSectionRenderer *> *array, BOOL allowPostThrottle);
 extern NSArray *YouModFilterAiSList(YTInnerTubeCollectionViewController *controller, NSArray *sectionRenderers);
 
-@interface YTInnerTubeCollectionViewController (YMFilterContext)
+@protocol YMFeedBrowseContext <NSObject>
+@optional
 - (NSString *)browseID;
+- (NSString *)browseIdentifier;
+- (id)parentResponder;
 @end
 
-static BOOL ymShouldThrottlePostsInController(YTInnerTubeCollectionViewController *controller) {
-    NSString *bid = [controller respondsToSelector:@selector(browseID)] ? [controller browseID] : nil;
-    if (bid.length > 0 && ([bid isEqualToString:@"FEpost_home"] || [bid hasPrefix:@"UC"])) return NO;
-    return YES;
+static NSString *ymBrowseIDFromObject(id obj) {
+    if (!obj) return nil;
+    id<YMFeedBrowseContext> ctx = (id<YMFeedBrowseContext>)obj;
+    if ([obj respondsToSelector:@selector(browseID)]) {
+        id bid = [ctx browseID];
+        if ([bid isKindOfClass:[NSString class]] && [(NSString *)bid length] > 0) return (NSString *)bid;
+    }
+    if ([obj respondsToSelector:@selector(browseIdentifier)]) {
+        id bid = [ctx browseIdentifier];
+        if ([bid isKindOfClass:[NSString class]] && [(NSString *)bid length] > 0) return (NSString *)bid;
+    }
+    return nil;
+}
+
+static YMFeedFilterFlags ymFeedFilterFlagsForController(YTInnerTubeCollectionViewController *controller) {
+    BOOL isChannel = NO;
+    BOOL isSearch = NO;
+    BOOL isPostHome = NO;
+
+    Class searchResultsCls = %c(YTSearchResultsViewController);
+    Class searchResponseCls = %c(YTSearchResponseViewController);
+
+    for (UIViewController *vc = controller; vc; vc = vc.parentViewController) {
+        if ((searchResultsCls && [vc isKindOfClass:searchResultsCls])
+            || (searchResponseCls && [vc isKindOfClass:searchResponseCls])) {
+            isSearch = YES;
+        }
+        NSString *bid = ymBrowseIDFromObject(vc);
+        if (bid.length > 0) {
+            if ([bid hasPrefix:@"UC"]) isChannel = YES;
+            else if ([bid isEqualToString:@"FEpost_home"]) isPostHome = YES;
+        }
+    }
+
+    // Fallback: walk parentResponder chain (up to 6 hops) when a child tab's VC
+    // isn't directly parented under YTBrowseViewController.
+    if (!isChannel && !isSearch && !isPostHome) {
+        id responder = [controller respondsToSelector:@selector(parentResponder)] ? [(id<YMFeedBrowseContext>)controller parentResponder] : nil;
+        for (int hops = 0; responder && hops < 6; hops++) {
+            if ((searchResultsCls && [responder isKindOfClass:searchResultsCls])
+                || (searchResponseCls && [responder isKindOfClass:searchResponseCls])) {
+                isSearch = YES;
+            }
+            NSString *bid = ymBrowseIDFromObject(responder);
+            if (bid.length > 0) {
+                if ([bid hasPrefix:@"UC"]) { isChannel = YES; break; }
+                else if ([bid isEqualToString:@"FEpost_home"]) { isPostHome = YES; break; }
+            }
+            responder = [responder respondsToSelector:@selector(parentResponder)] ? [(id<YMFeedBrowseContext>)responder parentResponder] : nil;
+        }
+    }
+
+    YMFeedFilterFlags flags = YMFeedFilterNone;
+    if (isChannel) flags |= YMFeedFilterChannel;
+    if (isSearch) flags |= YMFeedFilterSearch;
+    if (!isChannel && !isSearch && !isPostHome) flags |= YMFeedFilterAllowThrottle;
+    return flags;
 }
 
 #pragma mark - Comment replies mutation operations as item sections
@@ -162,8 +217,8 @@ static NSArray *normalizedSectionRenderers(NSArray *sectionRenderers) {
 - (void)displaySectionsWithReloadingSectionControllerByRenderer:(id)renderer {
     NSMutableArray *sectionRenderers = [self valueForKey:@"_sectionRenderers"];
     NSArray *normalized = normalizedSectionRenderers(sectionRenderers);
-    BOOL allowThrottle = ymShouldThrottlePostsInController(self);
-    [self setValue:filteredArrayForFeed([normalized mutableCopy], allowThrottle) forKey:@"_sectionRenderers"];
+    YMFeedFilterFlags flags = ymFeedFilterFlagsForController(self);
+    [self setValue:filteredArrayForFeed([normalized mutableCopy], flags) forKey:@"_sectionRenderers"];
     NSArray *current = [self valueForKey:@"_sectionRenderers"];
     NSArray *withoutAi = YouModFilterAiSList(self, current);
     if (withoutAi != current) [self setValue:withoutAi forKey:@"_sectionRenderers"];
@@ -171,8 +226,8 @@ static NSArray *normalizedSectionRenderers(NSArray *sectionRenderers) {
 }
 
 - (void)addSectionsFromArray:(NSArray <YTIItemSectionRenderer *> *)array {
-    BOOL allowThrottle = ymShouldThrottlePostsInController(self);
-    array = filteredArrayForFeed(normalizedSectionRenderers(array), allowThrottle);
+    YMFeedFilterFlags flags = ymFeedFilterFlagsForController(self);
+    array = filteredArrayForFeed(normalizedSectionRenderers(array), flags);
     %orig(YouModFilterAiSList(self, array));
 }
 %end

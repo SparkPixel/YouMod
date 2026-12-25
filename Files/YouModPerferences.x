@@ -124,19 +124,31 @@
                 [defaults removeObjectForKey:key];
             }
         }
-        [defaults setBool:YES forKey:AutoClearCache];
+        [defaults setBool:YES forKey:RemoveAds];
+        [defaults setBool:YES forKey:HideShortsShelf];
+        [defaults setBool:NO forKey:AutoClearCache];
+        [defaults setBool:NO forKey:NotifyUpdates];
         [defaults setBool:YES forKey:LiquidGlass];
         [defaults setBool:YES forKey:HideCastButtonNav];
         [defaults setBool:YES forKey:HideCastButtonPlayer];
         [defaults setBool:YES forKey:BackgroundPlayback];
+        [defaults setBool:YES forKey:DownloadManager];
+        [defaults setBool:YES forKey:DownloadLibraryTab];
+        [defaults setBool:YES forKey:AddDownloadToShorts];
+        [defaults setBool:YES forKey:PlayQueueWithoutPremium];
+        [defaults setBool:YES forKey:SBButtonKey];
         [defaults setBool:YES forKey:EnablePiP];
         [defaults setBool:YES forKey:DisablePipMiniplayer];
+        [defaults setBool:YES forKey:NonBackgroundPip];
         [defaults setBool:YES forKey:DisableHints];
         [defaults setInteger:1 forKey:GestureActivationArea];
         [defaults setInteger:1 forKey:LeftSideGesture];
         [defaults setInteger:2 forKey:RightSideGesture];
         [defaults setInteger:1 forKey:GestureHUDSize];
-        [defaults setInteger:1 forKey:YTLogoIndex];
+        [defaults setInteger:0 forKey:GestureHUDPosition];
+        [defaults setInteger:0 forKey:YTLogoIndex];
+        [defaults setFloat:10.0 forKey:RewindSeconds];
+        [defaults setFloat:10.0 forKey:ForwardSeconds];
         [defaults synchronize];
         [[UIApplication sharedApplication] performSelector:@selector(suspend)];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{

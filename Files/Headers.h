@@ -248,6 +248,15 @@
 
 #define SABRDownload @"YouModSABRDownload"
 
+typedef NS_OPTIONS(NSUInteger, YMFeedFilterFlags) {
+    YMFeedFilterNone            = 0,
+    YMFeedFilterAllowThrottle   = 1 << 0,
+    YMFeedFilterChannel         = 1 << 1,
+    YMFeedFilterSearch          = 1 << 2,
+};
+
+extern NSMutableArray <YTIItemSectionRenderer *> *filteredArrayForFeed(NSArray <YTIItemSectionRenderer *> *array, YMFeedFilterFlags flags);
+
 extern BOOL YMPrefBool(NSString *key);
 extern NSInteger YMPrefInt(NSString *key);
 extern float YMPrefFloat(NSString *key);

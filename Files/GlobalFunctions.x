@@ -161,7 +161,12 @@ NSString *YMComponentTemplate(id comp) {
 }
 
 + (UIColor *)accentColor {
-    return [UIColor colorWithRed:40.0 / 255.0 green:133.0 / 255.0 blue:255.0 / 255.0 alpha:1.0];
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *trait) {
+        if (trait.userInterfaceStyle == UIUserInterfaceStyleDark) {
+            return [UIColor colorWithRed:155.0 / 255.0 green:107.0 / 255.0 blue:255.0 / 255.0 alpha:1.0]; // #9B6BFF (5.94:1 OLED / 4.81:1 #1C1C1E)
+        }
+        return [UIColor colorWithRed:120.0 / 255.0 green:66.0 / 255.0 blue:230.0 / 255.0 alpha:1.0]; // #7842E6 (5.64:1 white)
+    }];
 }
 
 + (UIImage *)ytIconImage:(NSInteger)iconType useCustomColor:(BOOL)useCustomColor customColor:(UIColor *)customColor {
@@ -262,12 +267,13 @@ NSString *YMComponentTemplate(id comp) {
     return view.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
 }
 
+// Target device is exclusively iPhone 18 Pro Max (no iPad layout paths).
 + (BOOL)isPad {
-    return UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
+    return NO;
 }
 
 + (BOOL)isPadHardware {
-    return [UIDevice.currentDevice.model isEqualToString:@"iPad"];
+    return NO;
 }
 
 + (void)configureSharePopover:(UIActivityViewController *)activityVC sourceView:(UIView *)sourceView {

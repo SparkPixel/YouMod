@@ -41,11 +41,6 @@
 %end
 
 // Hide search history and suggestions
-%hook YTPersonalizedSuggestionsCacheProvider
-- (id)activeCache { return IS_ENABLED(HideSearchHis) ? nil : %orig; }
-%end
-
-// 21.45+: the class above became a protocol; this is the class.
 %hook YTPersonalizedSuggestionsCacheProviderImpl
 - (id)activeCache { return IS_ENABLED(HideSearchHis) ? nil : %orig; }
 %end

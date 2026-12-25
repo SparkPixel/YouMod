@@ -435,10 +435,135 @@ void YouModPauseAllPlayers(void) {
 // Strong ref so the fullscreen player survives PiP (and library screen rebuilds).
 static AVPlayerViewController *ymLibraryPlayerVC = nil;
 
+#pragma mark - Library player background playback
+
+// Keep downloaded videos and audio files playing when the app is backgrounded or the screen locks:
+// 1) Opt into audiovisualBackgroundPlaybackPolicy so iOS does not pause attached video players.
+// 2) Guard the shared AVAudioSession while the library player is active so YouTube cannot
+//    deactivate it or downgrade it to Ambient/SoloAmbient on resign/background.
+static AVPlayer *ymLibraryPlayer = nil;
+static BOOL ymLibraryKeepAlive = NO;
+static BOOL ymLibraryPiPActive = NO;
+static BOOL ymLibraryPlayerDetached = NO;
+
+static BOOL YMLibraryPlayerIsPlaying(void) {
+    AVPlayer *player = ymLibraryPlayer;
+    return player && (player.rate != 0 || player.timeControlStatus != AVPlayerTimeControlStatusPaused);
+}
+
+static BOOL YMLibraryHoldsAudioSession(void) {
+    return ymLibraryKeepAlive || YMLibraryPlayerIsPlaying();
+}
+
+static BOOL YMLibraryBlocksCategory(AVAudioSessionCategory category) {
+    if (!YMLibraryHoldsAudioSession()) return NO;
+    return [category isEqualToString:AVAudioSessionCategoryAmbient]
+        || [category isEqualToString:AVAudioSessionCategorySoloAmbient];
+}
+
+static void YMLibraryActivatePlaybackSession(void) {
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    NSError *error = nil;
+    if (![session.category isEqualToString:AVAudioSessionCategoryPlayback]) {
+        [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:&error];
+    }
+    error = nil;
+    [session setActive:YES error:&error];
+}
+
+static void YMLibraryResumeInBackground(BOOL detach) {
+    AVPlayer *player = ymLibraryPlayer;
+    if (!ymLibraryKeepAlive || !player) return;
+    if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) return;
+    if (player.timeControlStatus != AVPlayerTimeControlStatusPaused) return;
+    YMLibraryActivatePlaybackSession();
+    if (detach && !ymLibraryPiPActive && ymLibraryPlayerVC.player == player) {
+        ymLibraryPlayerVC.player = nil;
+        ymLibraryPlayerDetached = YES;
+    }
+    [player play];
+}
+
+static void YMLibraryInstallBackgroundObservers(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        NSOperationQueue *mainQueue = NSOperationQueue.mainQueue;
+
+        [center addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:mainQueue usingBlock:^(__unused NSNotification *note) {
+            ymLibraryKeepAlive = YMLibraryPlayerIsPlaying();
+            if (ymLibraryKeepAlive) YMLibraryActivatePlaybackSession();
+        }];
+
+        [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:mainQueue usingBlock:^(__unused NSNotification *note) {
+            if (!ymLibraryKeepAlive) return;
+            YMLibraryActivatePlaybackSession();
+
+            UIApplication *app = UIApplication.sharedApplication;
+            __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
+            task = [app beginBackgroundTaskWithName:@"YouModLibraryPlayback" expirationHandler:^{
+                if (task != UIBackgroundTaskInvalid) { [app endBackgroundTask:task]; task = UIBackgroundTaskInvalid; }
+            }];
+
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                YMLibraryResumeInBackground(NO);
+            });
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                YMLibraryResumeInBackground(YES);
+                if (task != UIBackgroundTaskInvalid) { [app endBackgroundTask:task]; task = UIBackgroundTaskInvalid; }
+            });
+        }];
+
+        [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:mainQueue usingBlock:^(__unused NSNotification *note) {
+            ymLibraryKeepAlive = NO;
+            if (ymLibraryPlayerDetached) {
+                ymLibraryPlayerDetached = NO;
+                if (ymLibraryPlayerVC && ymLibraryPlayer && !ymLibraryPlayerVC.player) ymLibraryPlayerVC.player = ymLibraryPlayer;
+            }
+        }];
+    });
+}
+
+%hook AVAudioSession
+- (BOOL)setActive:(BOOL)active error:(NSError **)outError {
+    if (!active && YMLibraryHoldsAudioSession()) return YES;
+    return %orig;
+}
+- (BOOL)setActive:(BOOL)active withOptions:(AVAudioSessionSetActiveOptions)options error:(NSError **)outError {
+    if (!active && YMLibraryHoldsAudioSession()) return YES;
+    return %orig;
+}
+- (BOOL)setCategory:(AVAudioSessionCategory)category error:(NSError **)outError {
+    if (YMLibraryBlocksCategory(category)) return YES;
+    return %orig;
+}
+- (BOOL)setCategory:(AVAudioSessionCategory)category withOptions:(AVAudioSessionCategoryOptions)options error:(NSError **)outError {
+    if (YMLibraryBlocksCategory(category)) return YES;
+    return %orig;
+}
+- (BOOL)setCategory:(AVAudioSessionCategory)category mode:(AVAudioSessionMode)mode options:(AVAudioSessionCategoryOptions)options error:(NSError **)outError {
+    if (YMLibraryBlocksCategory(category)) return YES;
+    return %orig;
+}
+- (BOOL)setCategory:(AVAudioSessionCategory)category mode:(AVAudioSessionMode)mode routeSharingPolicy:(AVAudioSessionRouteSharingPolicy)policy options:(AVAudioSessionCategoryOptions)options error:(NSError **)outError {
+    if (YMLibraryBlocksCategory(category)) return YES;
+    return %orig;
+}
+%end
+
 // Restores the fullscreen player when the PiP expand button is tapped. The modal
 // can be gone by then (e.g. the library screen was rebuilt while in PiP), so
 // re-present onto the topmost view controller instead of leaving a blank screen.
 @implementation YMLibraryPlayerPiPDelegate
+- (void)playerViewControllerDidStartPictureInPicture:(AVPlayerViewController *)playerViewController {
+    ymLibraryPiPActive = YES;
+}
+- (void)playerViewControllerDidStopPictureInPicture:(AVPlayerViewController *)playerViewController {
+    ymLibraryPiPActive = NO;
+}
+- (void)playerViewController:(AVPlayerViewController *)playerViewController failedToStartPictureInPictureWithError:(NSError *)error {
+    ymLibraryPiPActive = NO;
+}
 - (void)playerViewController:(AVPlayerViewController *)playerViewController restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL restored))completionHandler {
     if (playerViewController.presentingViewController) {
         completionHandler(YES);
@@ -1796,11 +1921,19 @@ static UIView *YMFindView(UIView *root, Class cls) {
         AVPlayerViewController *playerVC = [AVPlayerViewController new];
         playerVC.allowsPictureInPicturePlayback = YES;
         playerVC.entersFullScreenWhenPlaybackBegins = YES;
-        playerVC.player = [AVPlayer playerWithURL:fileURL];
+        AVPlayer *player = [AVPlayer playerWithURL:fileURL];
+        player.audiovisualBackgroundPlaybackPolicy = AVPlayerAudiovisualBackgroundPlaybackPolicyContinuesIfPossible;
+        playerVC.player = player;
         playerVC.delegate = [YMLibraryPlayerPiPDelegate sharedDelegate];
         ymLibraryPlayerVC = playerVC;
+        ymLibraryPlayer = player;
+        ymLibraryPlayerDetached = NO;
+        ymLibraryPiPActive = NO;
+        YMLibraryInstallBackgroundObservers();
+        YMLibraryActivatePlaybackSession();
         [self presentViewController:playerVC animated:YES completion:^{
-            [playerVC.player play];
+            YMLibraryActivatePlaybackSession();
+            [player play];
         }];
     } else {
         YouModShareItem(fileURL, self, nil);

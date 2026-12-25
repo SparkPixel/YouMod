@@ -155,7 +155,7 @@ NSString *YMPivotIDOfItem(YTIPivotBarSupportedRenderers *item) {
 // fallback the fresh-install bar would never get it (only a save in Manage Tabs wrote
 // TabOrder and made it appear).
 static NSArray *ymEffectiveTabOrder(void) {
-    NSArray *savedOrder = [[NSUserDefaults standardUserDefaults] arrayForKey:TabOrder];
+    NSArray *savedOrder = YMPrefArray(TabOrder);
     return savedOrder.count > 0 ? savedOrder : YMDefaultTabOrder();
 }
 
@@ -381,10 +381,6 @@ static BOOL isTabSelected = NO;
     if (YMShowLibraryForItem(self, item)) return;
     %orig(item);
 }
-- (void)selectItemWithPivotRenderer:(id)item {
-    if (YMShowLibraryForItem(self, item)) return;
-    %orig(item);
-}
 - (void)didTapItemWithIconOnlyItemRenderer:(id)renderer {
     if ([[renderer pivotIdentifier] isEqualToString:kYMLibraryPivotIdentifier]) {
         YTIPivotBarItemRenderer *item = [%c(YTIPivotBarItemRenderer) new];
@@ -488,17 +484,6 @@ static BOOL isTabSelected = NO;
 
 // Recompute SB overlay safe-area inset when YouTube shows or hides the pivot bar (e.g. fullscreen),
 // keeping the skip/download pills above the tabbar or at the safe-area bottom when it's hidden.
-%hook YTAppViewController
-- (void)hidePivotBar {
-    %orig;
-    sbUpdateOverlayInsetForPivotBar();
-}
-- (void)showPivotBar {
-    %orig;
-    sbUpdateOverlayInsetForPivotBar();
-}
-%end
-
 %hook YTAppViewControllerImpl
 - (void)hidePivotBar {
     %orig;

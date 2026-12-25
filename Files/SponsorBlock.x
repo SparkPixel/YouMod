@@ -107,6 +107,28 @@ static id sbAppBackgroundObserver = nil;
 static id sbAppActivateObserver = nil;
 static id sbOrientationObserver = nil;
 
+static NSString *sbActionKeyForCategory(NSString *cat) {
+    static NSDictionary<NSString *, NSString *> *keys;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSMutableDictionary *d = [NSMutableDictionary dictionary];
+        for (NSString *c in sbAllCategories()) d[c] = SB_ACTION_KEY(c);
+        keys = [d copy];
+    });
+    return keys[cat] ?: SB_ACTION_KEY(cat);
+}
+
+static NSString *sbColorKeyForCategory(NSString *cat) {
+    static NSDictionary<NSString *, NSString *> *keys;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSMutableDictionary *d = [NSMutableDictionary dictionary];
+        for (NSString *c in sbAllCategories()) d[c] = SB_COLOR_KEY(c);
+        keys = [d copy];
+    });
+    return keys[cat] ?: SB_COLOR_KEY(cat);
+}
+
 @implementation YMSBHelpers
 
 // Clamps a stored banner duration to the supported range, falling back to the default when unset or out of range.
@@ -186,7 +208,7 @@ static id sbOrientationObserver = nil;
 + (NSArray<NSString *> *)enabledCategories {
     NSMutableArray *enabled = [NSMutableArray array];
     for (NSString *cat in sbAllCategories()) {
-        NSInteger action = [[NSUserDefaults standardUserDefaults] integerForKey:SB_ACTION_KEY(cat)];
+        NSInteger action = YMPrefInt(sbActionKeyForCategory(cat));
         if (action != SBSegmentActionDisable) {
             [enabled addObject:cat];
         }
@@ -293,11 +315,11 @@ UIColor *SBColorFromHex(NSString *hexString) {
 }
 
 - (SBSegmentAction)configuredAction {
-    return (SBSegmentAction)[[NSUserDefaults standardUserDefaults] integerForKey:SB_ACTION_KEY(self.category)];
+    return (SBSegmentAction)YMPrefInt(sbActionKeyForCategory(self.category));
 }
 
 - (UIColor *)segmentColor {
-    NSString *hex = [[NSUserDefaults standardUserDefaults] stringForKey:SB_COLOR_KEY(self.category)];
+    NSString *hex = [[NSUserDefaults standardUserDefaults] stringForKey:sbColorKeyForCategory(self.category)];
     return SBColorFromHex(hex);
 }
 
@@ -337,9 +359,11 @@ UIColor *SBColorFromHex(NSString *hexString) {
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSMutableArray<SBSegment *> *segments = [NSMutableArray array];
 
-        if (!error && data) {
-            NSHTTPURLResponse *httpResp = (NSHTTPURLResponse *)response;
-            if (httpResp.statusCode == 200) {
+        BOOL shouldCache = NO;
+        if (!error && [response isKindOfClass:[NSHTTPURLResponse class]]) {
+            NSInteger statusCode = ((NSHTTPURLResponse *)response).statusCode;
+            if (statusCode == 200 || statusCode == 404) shouldCache = YES;
+            if (statusCode == 200 && data) {
                 NSArray *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
                 if ([json isKindOfClass:[NSArray class]]) {
                     for (NSDictionary *item in json) {
@@ -359,8 +383,11 @@ UIColor *SBColorFromHex(NSString *hexString) {
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
-            @synchronized(sbSegmentCache) {
-                sbSegmentCache[videoID] = segments;
+            if (shouldCache) {
+                @synchronized(sbSegmentCache) {
+                    if (sbSegmentCache.count >= 256) [sbSegmentCache removeAllObjects];
+                    sbSegmentCache[videoID] = segments;
+                }
             }
             if (completion) completion(segments);
         });
@@ -450,7 +477,8 @@ UIColor *SBColorFromHex(NSString *hexString) {
         }
         return;
     }
-    if ([self.parentViewController isKindOfClass:%c(YTShortsPlayerViewController)]) return;
+    if ([self.parentViewController isKindOfClass:%c(YTShortsPlayerViewController)]
+        || [self.parentViewController isKindOfClass:%c(YTReelContainerViewController)]) return;
 
     CGFloat currentTime = [self currentVideoMediaTime];
     float minDuration = FLOAT_FOR_KEY(SBMinDuration);
@@ -612,7 +640,8 @@ UIColor *SBColorFromHex(NSString *hexString) {
 %new
 - (void)sbShowHighlightBannerIfNeeded:(NSArray<SBSegment *> *)segments {
     if (!sbActiveForVideo(self) || self.isPlayingAd) return;
-    if ([self.parentViewController isKindOfClass:%c(YTShortsPlayerViewController)]) return;
+    if ([self.parentViewController isKindOfClass:%c(YTShortsPlayerViewController)]
+        || [self.parentViewController isKindOfClass:%c(YTReelContainerViewController)]) return;
 
     for (SBSegment *seg in segments) {
         if ([seg.category isEqualToString:@"poi_highlight"]) {

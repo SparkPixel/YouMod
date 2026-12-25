@@ -58,6 +58,28 @@ static inline BOOL ymDataContainsLiteral(const uint8_t *bytes, size_t len, const
 }
 #define YM_ELM_HAS(b, l, s) ymDataContainsLiteral((b), (l), (s), sizeof(s) - 1)
 
+static UIColor *ymOLEDDynamicBlackWhite(void) {
+    static UIColor *color;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        color = [UIColor colorWithDynamicProvider:^UIColor * _Nonnull(UITraitCollection * _Nonnull traitCollection) {
+            return traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor blackColor] : [UIColor whiteColor];
+        }];
+    });
+    return color;
+}
+
+static UIColor *ymOLEDDynamicBlackClear(void) {
+    static UIColor *color;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        color = [UIColor colorWithDynamicProvider:^UIColor * _Nonnull(UITraitCollection * _Nonnull traitCollection) {
+            return traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor blackColor] : [UIColor clearColor];
+        }];
+    });
+    return color;
+}
+
 %hook YTELMViewController
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
@@ -72,24 +94,16 @@ static inline BOOL ymDataContainsLiteral(const uint8_t *bytes, size_t len, const
         } else if (YM_ELM_HAS(bytes, len, "more_drawer.eml")) {
             if (IS_ENABLED(RemoveAds)) YouModRemoveDrawerAds(self);
             if (IS_ENABLED(OLEDTheme)) {
-                self.view.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor * _Nonnull(UITraitCollection * _Nonnull traitCollection) {
-                    return [YMHelpers isDarkMode:self.view] ? [UIColor blackColor] : [UIColor whiteColor];
-                }];
+                self.view.backgroundColor = ymOLEDDynamicBlackWhite();
             }
         } else if (IS_ENABLED(OLEDTheme) && (YM_ELM_HAS(bytes, len, "report_form_reason_select_page.eml") || YM_ELM_HAS(bytes, len, "report_form_sign_in_page.eml") || YM_ELM_HAS(bytes, len, "transcript_panel.eml"))) {
-            self.view.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor * _Nonnull(UITraitCollection * _Nonnull traitCollection) {
-                return [YMHelpers isDarkMode:self.view] ? [UIColor blackColor] : [UIColor clearColor];
-            }];
+            self.view.backgroundColor = ymOLEDDynamicBlackClear();
         } else if (IS_ENABLED(OLEDTheme) && YM_ELM_HAS(bytes, len, "timeline_search_input_form_id") && YM_ELM_HAS(bytes, len, "search_input.eml")) {
-            self.view.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor * _Nonnull(UITraitCollection * _Nonnull traitCollection) {
-                return [YMHelpers isDarkMode:self.view] ? [UIColor blackColor] : [UIColor whiteColor];
-            }];
+            self.view.backgroundColor = ymOLEDDynamicBlackWhite();
         } else if (IS_ENABLED(OLEDTheme) && YM_ELM_HAS(bytes, len, "subscriptions_channel_bar.eml")) {
             UIView *sub = self.view.subviews.firstObject;
             if (sub) {
-                sub.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor * _Nonnull(UITraitCollection * _Nonnull traitCollection) {
-                    return [YMHelpers isDarkMode:sub] ? [UIColor blackColor] : [UIColor clearColor];
-                }];
+                sub.backgroundColor = ymOLEDDynamicBlackClear();
             }
         } else if (YM_ELM_HAS(bytes, len, "quick_actions.eml")) {
             YouModRemoveFullscreenActionsButtons(self);

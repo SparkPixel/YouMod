@@ -305,7 +305,7 @@ static const void *kSBDecorationLastKey = &kSBDecorationLastKey;
             }
             if (molView == nil) return;
             objc_setAssociatedObject(molView, @selector(sbSegmentsForView), segments, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            objc_setAssociatedObject(molView, @selector(sbMarkerContextForView), @(SBMarkerContextPlayer), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(molView, @selector(sbMarkerContextForView), @(SBMarkerContextMiniplayer), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             for (UIView *sub in molView.subviews) if ([sub isKindOfClass:%c(YTPlayerBarProgressDecorationView)]) [YMSBMarkerHelpers rebuildMarkersInDecorationView:sub];
         } else progressView = watchFloat.progressBarView;
         [YMSBMarkerHelpers rebuildMarkersInLayer:progressView.layer segments:segments rangeStart:0.0 rangeEnd:totalTime videoEnd:totalTime roundedEnds:NO];
