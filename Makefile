@@ -8,7 +8,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = YouMod
 $(TWEAK_NAME)_FRAMEWORKS = UIKit Foundation AVFoundation AVKit AudioToolbox MediaPlayer LocalAuthentication PhotosUI
-$(TWEAK_NAME)_CFLAGS = -O3 -fvisibility=hidden -fobjc-arc -Wno-unguarded-availability-new
+$(TWEAK_NAME)_CFLAGS = -O3 -fvisibility=hidden -fobjc-arc -Wno-unguarded-availability-new -Wno-deprecated-declarations
 $(TWEAK_NAME)_LDFLAGS = -Wl,-dead_strip
 $(TWEAK_NAME)_FILES = $(wildcard Files/*.x)
 
