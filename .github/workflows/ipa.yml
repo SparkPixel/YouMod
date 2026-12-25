@@ -154,7 +154,10 @@ jobs:
       - name: Checkout YouMod
         uses: actions/checkout@v7
         with:
-          sparse-checkout: tools
+          sparse-checkout: |
+            tools
+            Icon.png
+          sparse-checkout-cone-mode: false
           path: YouMod
 
       - name: Clone Open in YouTube (Safari Extension)
@@ -202,6 +205,8 @@ jobs:
           icon_arg=""
           if [ -f custom_icon.png ]; then
             icon_arg="-k custom_icon.png"
+          elif [ -f YouMod/Icon.png ]; then
+            icon_arg="-k YouMod/Icon.png"
           fi
           cyan -i youtube.ipa -o stage.ipa -uwef *.deb -n "${{ inputs.display_name }}" -b ${{ inputs.bundle_id }} $icon_arg
           
