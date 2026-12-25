@@ -1122,7 +1122,14 @@ static MLQuickMenuVideoQualitySettingFormatConstraint *getConstraint(NSString *q
 %hook MLAVAssetPlayer
 - (void)playerExternalPlaybackActiveDidChange:(NSDictionary *)change {
     %orig;
-    BOOL multipleScreens = [UIScreen screens].count > 1;
+    NSMutableSet<UIScreen *> *screens = [NSMutableSet set];
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if ([scene isKindOfClass:[UIWindowScene class]]) {
+            UIScreen *screen = ((UIWindowScene *)scene).screen;
+            if (screen) [screens addObject:screen];
+        }
+    }
+    BOOL multipleScreens = screens.count > 1;
     if (ymVidQuality_isExternal != multipleScreens) {
         ymVidQuality_isExternal = multipleScreens;
         MLAVPlayer *player = (MLAVPlayer *)self.delegate;
